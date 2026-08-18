@@ -78,3 +78,9 @@ dist/
 
 # CMake artifact generation directory
 /cmake_build
+
+# Generated outputs from running the TWDEF_onecell example
+/examples/TWDEF_onecell/Point00.txt
+/examples/TWDEF_onecell/SWE.nc
+/examples/TWDEF_onecell/SWISM.nc
+/examples/TWDEF_onecell/SWIT.nc
