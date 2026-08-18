@@ -1,0 +1,36 @@
+{
+    "name": "ueb_bmi (Ubuntu, ngen BMI module)",
+    "build": {
+        "dockerfile": "Dockerfile",
+        "context": ".."
+    },
+    "workspaceFolder": "/workspaces/ueb_bmi",
+    "remoteUser": "vscode",
+    // Required for gdb to work reliably in a container: ptrace (breakpoints/stepping) is
+    // blocked by Docker's default seccomp profile without this.
+    "runArgs": [
+        "--cap-add=SYS_PTRACE",
+        "--security-opt",
+        "seccomp=unconfined"
+    ],
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-vscode.cpptools-extension-pack",
+                "ms-vscode.cmake-tools",
+                "jeff-hykin.better-cpp-syntax"
+            ],
+            "settings": {
+                "C_Cpp.default.compilerPath": "/usr/bin/g++",
+                "C_Cpp.default.cppStandard": "c++17",
+                "C_Cpp.default.cStandard": "c11",
+                "C_Cpp.default.includePath": [
+                    "${workspaceFolder}/src/**",
+                    "/opt/bmi-cxx",
+                    "/usr/include"
+                ]
+            }
+        }
+    }
+}
