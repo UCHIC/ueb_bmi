@@ -1,93 +1,95 @@
-#### OWP Open Source Project Template Instructions
+# ueb_bmi
 
-1. Create a new project.
-2. [Copy these files into the new project](#installation)
-3. Update the README, replacing the contents below as prescribed.
-4. Add any libraries, assets, or hard dependencies whose source code will be included
-   in the project's repository to the _Exceptions_ section in the [TERMS](TERMS.md).
-  - If no exceptions are needed, remove that section from TERMS.
-5. If working with an existing code base, answer the questions on the [open source checklist](opensource-checklist.md)
-6. Delete these instructions and everything up to the _Project Title_ from the README.
-7. Write some great software and tell people about it.
+**Description**: A C++17 [BMI](https://bmi.readthedocs.io/) (Basic Model Interface) wrapper around
+UEB (Utah Energy Balance snow accumulation and melt model), built to run inside NOAA-OWP's
+[ngen](https://github.com/NOAA-OWP/ngen) NextGen modeling framework as a `bmi_c++` module. It lets
+UEB be coupled with other ngen formulations (e.g. CFE, PET, SLoTH) in a multi-module realization.
 
-> Keep the README fresh! It's the first thing people see and will make the initial impression.
-
-## Installation
-
-To install all of the template files, run the following script from the root of your project's directory:
-
-```
-bash -c "$(curl -s https://raw.githubusercontent.com/NOAA-OWP/owp-open-source-project-template/open_source_template.sh)"
-```
-
-----
-
-# Project Title
-
-**Description**:  Put a meaningful, short, plain-language description of what
-this project is trying to accomplish and why it matters.
-Describe the problem(s) this project solves.
-Describe how this software can improve the lives of its audience.
-
-Other things to include:
-
-  - **Technology stack**: Indicate the technological nature of the software, including primary programming language(s) and whether the software is intended as standalone or as a module in a framework or other ecosystem.
-  - **Status**:  Alpha, Beta, 1.1, etc. It's OK to write a sentence, too. The goal is to let interested people know where this project is at. This is also a good place to link to the [CHANGELOG](CHANGELOG.md).
-  - **Links to production or demo instances**
-  - Describe what sets this apart from related-projects. Linking to another doc or page is OK if this can't be expressed in a sentence or two.
-
-
-**Screenshot**: If the software has visual components, place a screenshot after the description; e.g.,
-
-![](https://raw.githubusercontent.com/NOAA-OWP/owp-open-source-project-template/master/doc/Screenshot.png)
-
+- **Technology stack**: C++17, built with CMake. Depends on Boost (serialization component) and
+  netCDF-C, and links against a vendored `bmi-cxx` header providing the abstract `bmi::Bmi`
+  interface it implements.
+- **Status**: See [CHANGELOG.md](CHANGELOG.md).
 
 ## Dependencies
 
-Describe any dependencies that must be installed for this software to work.
-This includes programming languages, databases or other storage mechanisms, build tools, frameworks, and so forth.
-If specific versions of other software are required, or known not to work, call that out.
+- A C++17 compiler
+- CMake
+- Boost >= 1.79 (serialization component)
+- netCDF-C
+- [`bmi-cxx`](https://github.com/csdms/bmi-cxx) — the abstract `bmi::Bmi` interface header this
+  project implements. Normally a sibling directory inside a full ngen checkout (`ngen/extern/bmi-cxx`);
+  when building standalone, point CMake at a checkout of it explicitly (see Installation below).
+- Optional: [EWTS](https://github.com/NOAA-OWP) (NWM's internal logging library, no public source)
+  — enabled by default (`USE_EWTS=ON`); when unavailable, configure with `-DUSE_EWTS=OFF` to build
+  against a stdout fallback logger instead (see `src/utilities/Logger.hpp`)
 
 ## Installation
 
-Detailed instructions on how to install, configure, and get the project running.
-This should be frequently tested to ensure reliability. Alternatively, link to
-a separate [INSTALL](INSTALL.md) document.
+### Recommended: VS Code Dev Container
+
+The repo includes a `.devcontainer/` that provisions everything needed to build and debug this
+project (Ubuntu 24.04 with a new-enough Boost, netCDF-C, gdb, and the vendored `bmi-cxx` header) —
+see [ueb-bmi-vscode-setup.md](ueb-bmi-vscode-setup.md) for full setup, build, and debugging
+instructions. No native toolchain installation is required.
+
+### Manual build
+
+```bash
+cmake -B cmake_build -S . \
+    -DCMAKE_BUILD_TYPE=Debug \
+    -DBMICXX_INCLUDE_DIRS=/path/to/bmi-cxx \
+    -DUSE_EWTS=OFF
+
+cmake --build cmake_build -j4
+```
+
+This produces `cmake_build/src/libbmiuebcxx.so` (the BMI shared library ngen loads) and
+`cmake_build/src/run_bmiuebcxx` (a standalone executable for running/debugging UEB outside of
+ngen). See `build.bash` for further example invocations, including pointing CMake at non-standard
+dependency install locations (`LIBCURL_LIB_DIR`, `HDF_LIB_DIR`, `NETCDF_C_LIB_DIR`, etc.).
 
 ## Configuration
 
-If the software is configurable, describe it in detail, either here or in other documentation to which you link.
+UEB itself is configured via a control file (traditionally named `control.dat`) that names the
+parameter, site-variable, input-control, output-control, and watershed NetCDF files it reads, plus
+the model's start/end date and timestep — see `examples/TWDEF_onecell/control.dat` for a complete
+example.
+
+When run as an ngen module, the BMI-facing input/output variable names and their CSDMS standard-name
+mappings are configured in ngen's realization JSON — see
+`examples/bmi_test/example_bmi_multi_realization_config_w_ueb.json` for a worked multi-module
+example (sloth → UEB → PET → CFE).
 
 ## Usage
 
-Show users how to use the software.
-Be specific.
-Use appropriate formatting when showing code snippets.
+Standalone, outside of ngen:
+
+```bash
+cd examples/TWDEF_onecell
+../../cmake_build/src/run_bmiuebcxx control.dat
+```
+
+This runs UEB through its BMI (`Initialize` → `Update`/`UpdateUntil` → `Finalize`) for a single grid
+cell over the full control-file time range, writing `SWE.nc`, `SWIT.nc`, and `SWISM.nc` output.
+
+As an ngen module, `libbmiuebcxx.so` is loaded via a `bmi_c++` formulation entry pointing
+`library_file` at it — see `examples/bmi_test/run_test.bash` and its accompanying realization config
+for a full example (this requires a separately built `ngen` executable, not included in this repo).
 
 ## How to test the software
 
-If the software includes automated tests, detail how to run those tests.
-
-## Known issues
-
-Document any known significant shortcomings with the software.
+There is no automated test suite in this repo. `examples/TWDEF_onecell/` doubles as an end-to-end
+smoke test: build the project, run `run_bmiuebcxx` against it as shown above, and confirm it
+completes without error and produces `SWE.nc`/`SWIT.nc`/`SWISM.nc` output.
 
 ## Getting help
 
-Instruct users how to get help with this software; this might include links to an issue tracker, wiki, mailing list, etc.
-
-**Example**
-
-If you have questions, concerns, bug reports, etc, please file an issue in this repository's Issue Tracker.
+If you have questions, concerns, or bug reports, please file an issue in this repository's
+[issue tracker](https://github.com/NGWPC/ueb_bmi/issues).
 
 ## Getting involved
 
-This section should detail why people should get involved and describe key areas you are
-currently focusing on; e.g., trying to get feedback on features, fixing certain bugs, building
-important pieces, etc.
-
-General instructions on _how_ to contribute should be stated with a link to [CONTRIBUTING](CONTRIBUTING.md).
-
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 
 ----
 
@@ -95,11 +97,12 @@ General instructions on _how_ to contribute should be stated with a link to [CON
 1. [TERMS](TERMS.md)
 2. [LICENSE](LICENSE)
 
-
 ----
 
 ## Credits and references
 
-1. Projects that inspired you
-2. Related projects
-3. Books, papers, talks, or other sources that have meaningful impact or influence on this project
+1. UEB (Utah Energy Balance) model: [dtarb/UEBFortran](https://github.com/dtarb/UEBFortran) — the
+   original Fortran implementation this project's C++ snow-physics code (`src/ueb/`) derives from
+2. [csdms/bmi-cxx](https://github.com/csdms/bmi-cxx) — the C++ BMI interface this project implements
+3. [NOAA-OWP/ngen](https://github.com/NOAA-OWP/ngen) — the NextGen modeling framework this module
+   plugs into
