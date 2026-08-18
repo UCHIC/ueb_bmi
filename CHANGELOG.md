@@ -1,21 +1,156 @@
 All notable changes to this project will be documented in this file.
 We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 
-
-## x.y.z - YYYY-MM-DD
+## Unreleased
 
 ### Added
 
-- Lorem ipsum dolor sit amet
+- VS Code Dev Container (`.devcontainer/`) and `.vscode/tasks.json`/`launch.json` for building and
+  debugging this project without a native toolchain install; see `ueb-bmi-vscode-setup.md`.
+- Support for ngen to set the model's start/end time and timestep directly at initialization,
+  overriding the values in the control file.
+- Duplicate-warning suppression (#18).
 
-### Deprecated
+### Changed
 
-- Nothing.
-
-### Removed
-
-- Nothing.
+- `README.md` rewritten with real project description, dependency, build, and usage documentation
+  (previously the unfilled open-source project template).
+- EWTS-dependent code is now excluded at compile time via the `UEB_USE_EWTS` preprocessor symbol
+  when `USE_EWTS` is off, instead of relying on a generic definition from the ewts library.
+- `USE_EWTS` CMake option defaults to `ON`.
+- Some internal method renames.
 
 ### Fixed
 
-- Nothing.
+- An initialization error and a related model-timing issue introduced while adding ngen-supplied
+  time info.
+
+## [3.1.2.2.0] - 2026-05-26
+
+### Added
+
+- Integrated the `nwm-ewts` logging library.
+- New output variables.
+- Compile-time output suppression option (NGWPC-9628) (#10).
+- Duplicate-warning suppression (#19).
+
+### Changed
+
+- Reordered output variables and updated unit conversions.
+- `LOG` is now defined in this submodule instead of relying on a generic definition from the ewts
+  library.
+
+### Fixed
+
+- Throttled repetitive UEB warnings (#23).
+- Minor spacing and typo fixes.
+
+## [3.1.2.1.0] - 2026-02-11
+
+### Added
+
+- New `Zw` parameter for the nominal wind-speed measurement height, separated from `z` (the
+  measurement height for air temperature and humidity).
+- `GetLogLevel` exposed from the BMI source.
+
+### Changed
+
+- Time-step calculation is now inclusive of the model end time.
+
+## [3.1.2.0.0] - 2025-10-14
+
+### Changed
+
+- Adapted state serialization to a revised protocol.
+- Updated the `examples/TWDEF_onecell` inputs so the standalone test reproduces the same results as
+  the original (pre-BMI) UEB code for a single cell; added a benchmark output file
+  (`Point00.txt.bench_mark`) and the original code's output (`Point00.txt.original_parallel_out`)
+  for verification.
+
+### Removed
+
+- The original multi-cell `TWDEF/` example dataset from the legacy UEB code — incompatible with
+  this BMI version, which only processes a single cell.
+
+### Fixed
+
+- Restored standalone-driver lines in `bmi_main.cxx` that had been mistakenly left commented out.
+- Downgraded some harmless log messages from `SEVERE` to `INFO`.
+
+## [3.1.1.5.0-rc1] - 2025-09-09
+
+### Added
+
+- Boost-serialization-based model state save/restore for BMI (hot-start support).
+
+### Changed
+
+- `Logger` made a static class, so instantiating a logger object is no longer necessary.
+- Standardized on the `LOG` macro across all C++ modules.
+- Adjusted log levels (`ERROR` → `WARNING`, `WARN` → `SEVERE`) and added a logging-enabled check
+  before logging.
+
+## [3.1.1.4.0-rc1] - 2025-06-11
+
+### Changed
+
+- The UEB log path environment variable is now read once instead of on every catchment
+  initialization.
+- Updated default log directory behavior for when ngen's log file environment variable isn't set.
+- Cleaned up source/header file indentation.
+
+### Removed
+
+- `version.txt` (superseded by build-time version reporting).
+
+## [1.3.0] - 2025-03-19
+
+### Changed
+
+- Default log level set to `INFO`.
+- String streams are now cleared before reuse; method argument defaults moved to header
+  declarations.
+
+## [1.2.0] - 2025-02-26
+
+### Added
+
+- RTX licensing verbiage.
+
+## [1.1.0] - 2025-02-01
+
+### Added
+
+- Dynamic log-level configuration for UEB-BMI modules.
+- A version file recording the repository version and release commit hash.
+
+### Changed
+
+- Simplified the CMake build process.
+
+### Fixed
+
+- Added missing error/warning messages (NGWPC-4427).
+
+## [1.0.0] - 2024-10-31
+
+### Added
+
+- First stable release: `BmiUEB` implementing the BMI `Initialize`/`Update`/`UpdateUntil`/`Finalize`
+  lifecycle, built as a shared library (`bmiuebcxx`) plus a standalone test driver
+  (`run_bmiuebcxx`).
+- ngen AORC forcing integration — all 8 AORC variables can be passed in via BMI `SetValue` instead
+  of read from disk, including a specific-humidity-to-relative-humidity conversion and a default
+  8-degree daily temperature range fallback when daily min/max aren't available.
+- Aggregated and 3D NetCDF outputs, with UDUNITS2-conformant unit strings.
+- Configurable logging, including reading the log file path from an environment variable.
+- A single-catchment (`TWDEF_onecell`) test case.
+
+### Fixed
+
+- Crashes when combining UEB with topmodel, via copy-and-swap assignment operators on
+  `ForcingVariables`, `OutControl`, `SiteVariables`, and `Watershed`.
+- Thread-safety of `ForcingVariables`' assignment operator (ngen is multi-threaded).
+- `GetValuePtr` only worked correctly for a single grid cell.
+- A libcurl static-linking failure on Rocky Linux 8 (switched to the shared library).
+- Forcing-variable memory allocation.
