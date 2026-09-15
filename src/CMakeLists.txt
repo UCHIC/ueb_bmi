@@ -67,19 +67,23 @@ set_target_properties(bmiuebcxx PROPERTIES
 )
 
 # --- EWTS (installed from nwm-ewts) ---
-find_package(ewts CONFIG REQUIRED)
+option(USE_EWTS "Link against the ewts library (nwm-ewts)" OFF)
 
-target_link_libraries(bmiuebcxx
-    ewts::ewts_cpp
-    "-Wl,--no-as-needed" ewts::ewts_ngen_bridge "-Wl,--as-needed"
-)
-target_compile_definitions(bmiuebcxx PRIVATE EWTS_HAVE_NGEN_BRIDGE)
+if(USE_EWTS)
+  find_package(ewts CONFIG REQUIRED)
 
-target_link_libraries(run_bmiuebcxx
-    ewts::ewts_cpp
-    "-Wl,--no-as-needed" ewts::ewts_ngen_bridge "-Wl,--as-needed"
-)
-target_compile_definitions(run_bmiuebcxx PRIVATE EWTS_HAVE_NGEN_BRIDGE)
+  target_link_libraries(bmiuebcxx
+      ewts::ewts_cpp
+      "-Wl,--no-as-needed" ewts::ewts_ngen_bridge "-Wl,--as-needed"
+  )
+  target_compile_definitions(bmiuebcxx PRIVATE UEB_USE_EWTS EWTS_HAVE_NGEN_BRIDGE)
+
+  target_link_libraries(run_bmiuebcxx
+      ewts::ewts_cpp
+      "-Wl,--no-as-needed" ewts::ewts_ngen_bridge "-Wl,--as-needed"
+  )
+  target_compile_definitions(run_bmiuebcxx PRIVATE UEB_USE_EWTS EWTS_HAVE_NGEN_BRIDGE)
+endif()
 
 include(GNUInstallDirs)
 
