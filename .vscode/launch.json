@@ -32,6 +32,36 @@
             "preLaunchTask": "Build ueb_bmi (CMake)"
         },
         {
+            "name": "Debug run_bmiuebcxx (TWDEF_original)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/cmake_build/src/run_bmiuebcxx",
+            // run_bmiuebcxx takes exactly one arg (the control file) and resolves the
+            // other paths it names (param.dat, watershed_onecell.nc, ...) relative to cwd.
+            "args": [
+                "control.dat"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}/examples/TWDEF_original",
+            "environment": [
+                {
+                    "name": "LD_LIBRARY_PATH",
+                    "value": "${workspaceFolder}/cmake_build/src:${env:LD_LIBRARY_PATH}"
+                }
+            ],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "/usr/bin/gdb",
+            "setupCommands": [
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ],
+            "preLaunchTask": "Build ueb_bmi (CMake)"
+        },
+        {
             "name": "Attach to running UEB process",
             "type": "cppdbg",
             "request": "attach",

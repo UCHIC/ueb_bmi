@@ -117,6 +117,7 @@ unsigned int bstWarnFlag = 0;
 // to the snow yjs drive program. The Outv(9) and outv(10) pass the daily average snowpack
 // temperature and daily yjs snow surface temperature to this subroutine but pass the Qin total and
 // combined mass fluxes yjs back. //
+int temp_count = 0;
 void SNOWUEB2(
     float dt,
     float *input,
@@ -139,7 +140,10 @@ void SNOWUEB2(
     float cf,
     float *OutArr
 ) {
-
+    temp_count = temp_count + 1;
+    if (temp_count == 2){
+        temp_count = temp_count;
+    }
     const int niv = 8;
     int pflag, iradfl;
     // FILE *outUnit;
