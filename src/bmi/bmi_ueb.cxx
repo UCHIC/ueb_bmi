@@ -1,5 +1,5 @@
 #include <stdio.h>
-
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -881,7 +881,7 @@ void ueb::BmiUEB::SetValue(std::string name, void* src) {
 
     if (dest) {
         int nbytes = 0;
-        nbytes     = this->GetVarNbytes(name);
+        nbytes = this->GetVarNbytes(name);
         memcpy(dest, src, nbytes);
     }
 }
@@ -915,7 +915,7 @@ int ueb::BmiUEB::GetInputItemCount() {
     //  return Parameters::npar +
     //	  NSITEVARS +
     //          NFORCS;
-    return 8;
+    return 10; //VSwami: edited to recieve Tmin & Tmax as additional inputs
 }
 
 int ueb::BmiUEB::GetOutputItemCount() {
@@ -933,6 +933,8 @@ std::vector<std::string> ueb::BmiUEB::GetInputVarNames() {
 
     names.push_back("Prec");
     names.push_back("Ta");
+    names.push_back("Tmin"); //VSwami- receive Tmin from forcings
+    names.push_back("Tmax"); //VSwami- receive Tmax from forcings
     names.push_back("Qsi");
     names.push_back("Qli");
     names.push_back("AP");
@@ -996,11 +998,24 @@ double ueb::BmiUEB::GetEndTime() {
     double EJD        = julian(ModelEndDate[0], ModelEndDate[1], ModelEndDate[2], dHour);
     return (EJD - startTime) * 24 * 3600; // convert days to seconds
 }
-
+/*
 double ueb::BmiUEB::GetCurrentTime() {
 
     return (_currentModelDateTime - this->getUEBStartTime()) * (24 * 3600);
     // convert days to seconds;
+}
+*/
+// VSwami- Floating-point precision errors arising from the subtraction of
+// Julian dates and subsequent conversion to seconds can cause the
+// elapsed model time to deviate slightly from the expected timestep.
+// For example, an expected elapsed time of 3600 seconds may be
+// represented as 3599.99998 seconds.Rounding to the nearest integer second 
+//ensures accurate time synchronization between UEB and the BMI calling framework.
+double ueb::BmiUEB::GetCurrentTime() {
+    double current_time =
+        (_currentModelDateTime - this->getUEBStartTime()) * (24.0 * 3600.0);
+
+    return std::round(current_time);
 }
 
 std::string ueb::BmiUEB::GetTimeUnits() {
@@ -1130,7 +1145,7 @@ void ueb::BmiUEB::prepareInputForPoint(
         // get min max temp
         Tmin = _forcings.getForcingForCellByNameAtStep("Tmin", cell, istep);
         Tmax = _forcings.getForcingForCellByNameAtStep("Tmax", cell, istep);
-
+        /*
         Trange = 8;
         // get max/min temperature during the day
         nb = (dHour - 0) / modelDT; // number of time steps before current time within same day
@@ -1141,11 +1156,11 @@ void ueb::BmiUEB::prepareInputForPoint(
             nb = 0;
             nf = 24 / modelDT;
         }
-        /*
+        
         nbstart = findMax(istep-nb,0);  //to guard against going out of lower bound near start time
         when the start time is not 0 hr (istep < nb ) nfend = findMin(istep + nf, numTotalTs - 1);
         //don't go out of upper limit
-        */
+        
         nbstart = findMax(istep - nb, 0); // to guard against going out of lower bound near start
                                           // time when the start time is not 0 hr (istep < nb )
         nfend = findMin(istep + nf, numTotalTs - 1); // don't go out of upper limit
@@ -1158,7 +1173,6 @@ void ueb::BmiUEB::prepareInputForPoint(
             if (Ta_tmp >= Tmax)
                 Tmax = Ta_tmp;
         }
-        Trange = Tmax - Tmin;
         // bmi_ueb_ss <<Trange<<endl;
         if (Trange <= 0) {
             if (snowdgtvariteflag == 1) {
@@ -1179,6 +1193,27 @@ void ueb::BmiUEB::prepareInputForPoint(
         if (forcingtype[1].infType == 3) {
             Trange = 8.f;
         }
+        */
+        // VSwami- Tmin and Tmax are supplied directly by the forcings file.
+        // They contain the daily extrema repeated at each hourly timestep.
+        Trange = Tmax - Tmin;
+
+        if (Trange <= 0.0f) {
+            bmi_ueb_ss.str("");
+            bmi_ueb_ss
+                << "Invalid supplied temperature range: Tmin="
+                << Tmin
+                << ", Tmax="
+                << Tmax
+                << ". Using Trange=8 C."
+                << endl;
+
+            LOG(bmi_ueb_ss.str(), LogLevel::WARNING);
+            bmi_ueb_ss.str("");
+
+            Trange = 8.0f;
+        }
+
         // Flag to control radiation (irad)
         //!     0 is no measurements - radiation estimated from diurnal temperature range
         //!     1 is incoming shortwave radiation read from file (measured), incoming longwave
@@ -1191,7 +1226,9 @@ void ueb::BmiUEB::prepareInputForPoint(
             Qnetob = tsvarArray[10][cell][1];
             break;
         case 1:
-            Qsiobs = tsvarArray[8][cell][istep]; // *3.6; // Daymet srad in W/m^2
+            //Qsiobs = tsvarArray[8][cell][istep]; // *3.6; // Daymet srad in W/m^2
+            //VSwami- corrected the reading of Qsiobs from the forcings
+            Qsiobs = _forcings.getForcingForCellByNameAtStep("Qsi", cell, istep); 
             Qli    = tsvarArray[9][cell][1];
             Qnetob = tsvarArray[10][cell][1];
             break;
@@ -1548,7 +1585,7 @@ void ueb::BmiUEB::runPointUEB(
         atff,
         cf,
         OutArr
-    );
+    );   
 }
 
 void ueb::BmiUEB::updatOutVars(
