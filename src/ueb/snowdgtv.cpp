@@ -2,6 +2,7 @@
 //_# 6.6.13
 #include "Logger.hpp"
 #include "uebpgdecls.h"
+#include <limits>
 
 std::stringstream snowdgtv_ss("");
 unsigned int bstWarnFlag = 0;
@@ -117,7 +118,6 @@ unsigned int bstWarnFlag = 0;
 // to the snow yjs drive program. The Outv(9) and outv(10) pass the daily average snowpack
 // temperature and daily yjs snow surface temperature to this subroutine but pass the Qin total and
 // combined mass fluxes yjs back. //
-int temp_count = 0;
 void SNOWUEB2(
     float dt,
     float *input,
@@ -140,10 +140,6 @@ void SNOWUEB2(
     float cf,
     float *OutArr
 ) {
-    temp_count = temp_count + 1;
-    if (temp_count == 2){
-        temp_count = temp_count;
-    }
     const int niv = 8;
     int pflag, iradfl;
     // FILE *outUnit;
@@ -163,7 +159,7 @@ void SNOWUEB2(
     // int snowdgtvariteflag = 0;
     float Ps, Pr, Alb /*previously A*/, Rhofs, S;
     // outputs from Predictor corrector
-    float Tc = -999.f, QHc, QEc, Ec, Qpc, Qmc = -999.f, Mc, FMc, intc, Inmax, ieff, Ur, Taufb,
+    float Tc = std::numeric_limits<float>::quiet_NaN(), QHc, QEc, Ec, Qpc, Qmc = std::numeric_limits<float>::quiet_NaN(), Mc, FMc, intc, Inmax, ieff, Ur, Taufb,
           Taufd, Qsib, Qsid, Taub, Taud, Qsnc, Qsns, Qlnc, Qlns, Rkinc, Rkinsc, Vz, Tac;
     // Just for testing (outputs from predictor corre)
     float QHs, QEs, Es, QPs, Mr, QMs, Q, FM, TSURFs, Tavepc, Qnet, smelt, Qlis;
@@ -772,7 +768,7 @@ void PREDICORRc(
     float &Qlis
 ) {
     float LAI, int1, Mc1, Mr1, Apr, Cc;
-    float smeltC = -999.f, Wc1, FMc1, Ur1, Ec1, Tc1, Ws1, Us1, Q1, FM1, QHs1, QEs1, Es1, smelt1,
+    float smeltC = std::numeric_limits<float>::quiet_NaN() , Wc1, FMc1, Ur1, Ec1, Tc1, Ws1, Us1, Q1, FM1, QHs1, QEs1, Es1, smelt1,
           TSURFs1, QMs1, Qnet1, Wc2, Ws2, Us2, Es2;
     float Ae, rlf, r;
     float WGT = 1.0;
@@ -1725,6 +1721,7 @@ float SRFTMPSC(
     //******** FOR OPEN AREA MODLING ********************************
     if ((LAI == 0) || (Cc == 0)) {
         Tssk = Tak;
+        smeltC = 0;  //VSwami- Reassign smlent = 0 when canopy cover is absent
         // goto labl18;
     } else {
 
