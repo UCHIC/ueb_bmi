@@ -147,7 +147,7 @@ until `cmake_build/` has been configured at least once.
 
 ## Debugging
 
-Two configurations are defined in `.vscode/launch.json`:
+Three configurations are defined in `.vscode/launch.json`:
 
 ### "Debug run_bmiuebcxx (TWDEF_onecell)"
 
@@ -157,6 +157,12 @@ selected. It:
 2. Launches `cmake_build/src/run_bmiuebcxx control.dat` under `gdb`, with the working directory set
    to `examples/TWDEF_onecell` (required — `control.dat` and the files it references resolve
    relative to cwd)
+
+### "Debug run_bmiuebcxx (TWDEF_original)"
+
+The same as above, but with the working directory set to `examples/TWDEF_original`. Running it
+overwrites that folder's committed reference output (see
+[Running with Test Data](#running-with-test-data)).
 
 ### "Attach to running UEB process"
 
@@ -193,16 +199,24 @@ cd ../..
 ```
 
 A successful run logs model start/end datetimes, advances through the full time range, and ends
-with `Output and clean up`, having written `SWE.nc`, `SWIT.nc`, and `SWISM.nc` into
-`examples/TWDEF_onecell/`. **These output files are not gitignored** (the repo's `.gitignore` only
-excludes `/cmake_build`), so check `git status` after a run and avoid committing them —
-they're regenerable scratch output, not test fixtures.
+with `Output and clean up`, having written `Point00.txt`, `SWE.nc`, `SWIT.nc`, and `SWISM.nc` into
+`examples/TWDEF_onecell/`. These outputs are gitignored for `TWDEF_onecell`, so runs there leave
+`git status` clean. Compare `Point00.txt` against `Point00.txt.bench_mark` to check results.
+
+`examples/TWDEF_original/` uses the same inputs as `TWDEF_onecell` (they are byte-identical), but it
+also **commits** its output files (`Point00.txt`, `SWE.nc`, `SWIT.nc`, `SWISM.nc`) as the reference
+output for the current code. Running the model in that folder overwrites those tracked files, and
+the numbers can differ slightly between platforms (about 2.5e-4 at most on an ARM build). Run in
+`TWDEF_onecell` for routine testing. If you do run in `TWDEF_original`, use
+`git restore examples/TWDEF_original` afterwards, unless you mean to update the reference.
 
 `examples/bmi_test/` is a different kind of example: a full ngen multi-realization config
 (`example_bmi_multi_realization_config_w_ueb.json`) chaining a sloth passthrough module → UEB → PET
 → CFE. It requires a real `ngen` executable, which this devcontainer does not vendor — it's useful
-as a reference for UEB's BMI variable names (`Prec`, `Ta`, `qair`, `uebu2d`, `uebv2d`, `Qli`, `Qsi`,
-`AP` in, `SWIT` out) and their CSDMS standard-name mappings, not as something you can run here.
+as a reference for UEB's BMI variable names (`Prec`, `Ta`, `Tmin`, `Tmax`, `qair`, `uebu2d`,
+`uebv2d`, `Qli`, `Qsi`, `AP` in, `SWIT` out) and their CSDMS standard-name mappings, not as something
+you can run here. Note that the example realization config does not yet map `Tmin`/`Tmax`, which
+ngen will need a provider for.
 
 ---
 
@@ -284,6 +298,7 @@ ueb_bmi/
 │   └── CMakeLists.txt          # Defines bmiuebcxx (shared lib) and run_bmiuebcxx (executable)
 ├── examples/
 │   ├── TWDEF_onecell/          # Standalone single-cell test case for run_bmiuebcxx
+│   ├── TWDEF_original/         # Same inputs as TWDEF_onecell, with committed reference output
 │   └── bmi_test/               # Full ngen multi-realization config (reference only, needs ngen)
 ├── build.bash                  # Maintainer's original scratch build script (machine-specific
 │                                # paths; documents which CMake variables this project expects)
@@ -312,7 +327,8 @@ ueb_bmi/
 - [ ] Build: `Cmd/Ctrl+Shift+B`, or Command Palette → Tasks: Run Task → **Build ueb_bmi (CMake)**
 - [ ] Smoke test: `cd examples/TWDEF_onecell && ../../cmake_build/src/run_bmiuebcxx control.dat`
 - [ ] Set a breakpoint in `src/bmi/bmi_ueb.cxx` (`BmiUEB::Initialize`) and press `F5`
-- [ ] Select **"Debug run_bmiuebcxx (TWDEF_onecell)"** if not already selected
+- [ ] Select **"Debug run_bmiuebcxx (TWDEF_onecell)"** if not already selected (the
+      **TWDEF_original** config also works, but overwrites that folder's committed reference output)
 
 ---
 
