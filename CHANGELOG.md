@@ -10,6 +10,12 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 - Support for ngen to set the model's start/end time and timestep directly at initialization,
   overriding the values in the control file.
 - Duplicate-warning suppression (#18).
+- `Tmin` and `Tmax` (daily minimum/maximum air temperature, `degC`) are now BMI input variables;
+  `GetInputItemCount()` returns 10 instead of 8. Realizations that don't supply or map these two
+  variables may fail in ngen, which requests a provider for every input variable.
+- `examples/TWDEF_original/` single-cell example, with its committed reference output
+  (`Point00.txt`, `SWE.nc`, `SWISM.nc`, `SWIT.nc`), and a matching `run_bmiuebcxx` debug launch
+  configuration in `.vscode/launch.json`.
 
 ### Changed
 
@@ -19,11 +25,24 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
   when `USE_EWTS` is off, instead of relying on a generic definition from the ewts library.
 - `USE_EWTS` CMake option defaults to `ON`.
 - Some internal method renames.
+- The diurnal temperature range (`Trange`) is now computed directly as `Tmax - Tmin` from the
+  supplied forcings, replacing the previous default of 8 C and the scan of `Ta` values within the
+  same day. If the supplied range is not positive, a warning is logged and `Trange` falls back to
+  8 C.
+- `GetCurrentTime()` rounds the elapsed model time to the nearest whole second, so floating-point
+  error in the Julian-date arithmetic (e.g. 3599.99998 s) no longer puts UEB's time out of step
+  with ngen's.
+- In `snowdgtv.cpp`, the canopy variables `Tc`, `Qmc` and `smeltC` are now initialized to NaN
+  instead of -999.
 
 ### Fixed
 
 - An initialization error and a related model-timing issue introduced while adding ngen-supplied
   time info.
+- When `irad` is 1, incoming shortwave radiation (`Qsi`) is now read through the forcing accessor.
+  The old direct per-timestep array read returned the wrong value when `Qsi` was a constant
+  (infType 2) or supplied by ngen (infType 3), because those values are kept in a fixed slot.
+- Canopy melt (`smeltC`) is set to 0 when there is no canopy (`LAI == 0` or `Cc == 0`).
 
 ## [3.1.2.2.0] - 2026-05-26
 
