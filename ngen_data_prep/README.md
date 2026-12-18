@@ -225,8 +225,26 @@ the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspec
 NetCDF sources, slope/aspect from a DEM, placeholder grids, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
 Tmin/Tmax tool, realization generator and the one-command wrapper.
 
+### Integration test (optional)
+
+`tests/test_integration_ueb.py` builds a small two-catchment case with the real tool (DEM-derived
+slope/aspect plus placeholder grids) and runs the compiled UEB (`run_bmiuebcxx`) on it. It checks
+that UEB initialises from the generated files, steps through the whole period and writes outputs
+whose shape matches the generated grid. It is skipped unless you point it at a build that can run
+on your machine (same OS/architecture, with Boost and netCDF available), for example inside the
+devcontainer:
+
+```bash
+UEB_RUN_BMI=<repo>/cmake_build/src/run_bmiuebcxx python -m pytest tests/test_integration_ueb.py
+```
+
+It does not check physics (the standalone driver supplies no forcing) or the ngen area mean; those
+were checked by hand in ngen and still need an ngen-based test. A UEB build made on macOS cannot
+run on Linux and vice versa. Tested in the ngen container against a UEB built there. Note that UEB
+segfaults, rather than reporting an error, when a grid file named in `siteinitial.dat` is missing.
+
 ## Known gaps
 
-Static-grid fetching, chaining PET/CFE in the generated realization, and an integration test that runs UEB on a generated case (which would also
-automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
+Static-grid fetching, chaining PET/CFE in the generated realization, and an ngen-based test of the area mean
+(the standalone integration test above does not cover it) are still to do. A catchment too small for the chosen `--resolution`
 fails with "no active cell centers" rather than falling back to the centroid cell.
