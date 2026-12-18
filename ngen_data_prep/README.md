@@ -71,6 +71,26 @@ steps is `ceil((end - start) / dt)`.
 `--utc-offset` defaults to 0 because ngen/AORC forcing is UTC (the old template used -7, which
 shifts solar geometry by 7 hours).
 
+### Daily Tmin/Tmax
+
+```bash
+python <repo>/ngen_data_prep/add_daily_temperature.py \
+    --forcing forcings/forcings.nc --output forcings/forcings_tminmax.nc --utc-offset 0
+```
+
+For every catchment and calendar day it takes the minimum and maximum of `TMP_2maboveground` and
+writes them at each hourly step of that day as `TMIN_2maboveground` and `TMAX_2maboveground` (same
+unit as the source, K for AORC; ngen converts to degC). The input file is never modified. Then
+point the realization's forcing `path` at the new file and map `"Tmin": "TMIN_2maboveground"`,
+`"Tmax": "TMAX_2maboveground"` in `variables_names_map`.
+
+- Days are UTC days by default, matching `--utc-offset 0` of the builder. Use `--utc-offset -7` to
+  use Utah local days. The first and last day may be partial and use the hours available (the tool
+  says how many); avoid running UEB on a partial last day.
+- Other options: `--temperature-var` for a different source variable, `--overwrite`.
+- Checked in ngen on 3 catchments for two months: the "Invalid supplied temperature range"
+  warnings disappear and peak SWE changes by a few percent compared with the 8 degC fallback.
+
 ### Static grids
 
 LAI, canopy cover (`cc`, fraction 0-1), canopy height (`hcan`, m), `slope` and `aspect` (degrees)
@@ -105,12 +125,13 @@ Recorded so future readers know why the workflow looks the way it does.
    Checked on a 12-cell case: it matches the mean of UEB's per-cell NetCDF output to float
    precision. There is no automated test for it yet. **Use a BMI library built with this change**;
    without it, multi-cell catchments report a single cell.
-6. **Tmin/Tmax come from the forcing CSV** (decided). UEB has ten BMI inputs including `Tmin` and
-   `Tmax` (daily minimum/maximum air temperature, degC), and ngen needs a provider for each. AORC
-   has no daily extrema, so the per-catchment forcing CSV must gain `TMIN`/`TMAX` columns (daily
-   values repeated per time step, converted to degC) and the realization must map them in
-   `variables_names_map`. This is an exception to decision 4. Producing these columns is
-   **(planned)**; the existing example realization maps only eight inputs and is out of date.
+6. **Tmin/Tmax are derived from the hourly temperature** (decided; this replaces the earlier plan
+   to read `TMIN`/`TMAX` CSV columns). UEB has ten BMI inputs including `Tmin` and `Tmax` (daily
+   minimum/maximum air temperature, degC), and ngen needs a provider for each. Hourly forcings
+   such as AORC have no daily extrema, and mapping both to the hourly temperature makes
+   `Tmax - Tmin = 0`, which UEB rejects at every step (it falls back to 8 degC). Run
+   `add_daily_temperature.py` (below) to add them to the forcing NetCDF. The existing example
+   realization maps only eight inputs and is out of date.
 7. **Catchment folder names** follow ngen's `{{id}}` expansion (`cat-*`); `--id-style wb` gives
    `wb-*`. `--ids` accepts either form.
 8. **Radiation**: `--irad` defaults to 2 (decided), so ngen supplies both `Qsi` and `Qli` and the
@@ -154,11 +175,11 @@ python -m pytest tests
 
 The suite is pure Python (no UEB build, no network). It covers naming, `control.dat` rewriting,
 the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspect handling, cell cap),
-NetCDF sources, coordinate modes, and `outputcontrol.dat` handling.
+NetCDF sources, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
+Tmin/Tmax tool.
 
 ## Known gaps
 
-Static-grid fetching and synthetic grids, realization generation, the Tmin/Tmax
-forcing columns, and an integration test that runs UEB on a generated case (which would also
+Static-grid fetching and synthetic grids, realization generation, and an integration test that runs UEB on a generated case (which would also
 automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
 fails with "no active cell centers" rather than falling back to the centroid cell.
