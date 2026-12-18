@@ -91,6 +91,33 @@ point the realization's forcing `path` at the new file and map `"Tmin": "TMIN_2m
 - Checked in ngen on 3 catchments for two months: the "Invalid supplied temperature range"
   warnings disappear and peak SWE changes by a few percent compared with the 8 degC fallback.
 
+### Realization
+
+```bash
+python <repo>/ngen_data_prep/generate_realization.py \
+    --ueb-lib <path to libbmiuebcxx.so as ngen sees it> \
+    --forcing forcings/forcings_tminmax.nc \
+    --gpkg config/catchments.gpkg --output realization_ueb.json
+```
+
+Run it from the ngen run directory. It writes a realization with one explicit UEB `bmi_c++` entry
+per catchment found under `config/cat_config/ueb/` (or `--ids`), with the `variables_names_map`
+for all ten UEB inputs (Tmin/Tmax point at the variables from `add_daily_temperature.py`).
+
+- Start, end and step come from the catchments' `control.dat`, so the realization cannot disagree
+  with the UEB files. It stops if catchments differ.
+- It does **not** use a global entry with `{{id}}`: ngen does not expand `{{id}}` in the
+  `init_config` of a global single-module formulation (it does inside a global `bmi_multi`).
+- It checks the forcing file (Tmin/Tmax variables, the catchment ids, date coverage) and that
+  `outputs/ngen/<id>/` exists, prints warnings, and prints the `ngen` command. With `--gpkg` it
+  includes the nexuses the catchments drain to; a subset run without them stops with "Can not
+  release water from an empty nexus".
+- The output covers UEB only (`SWIT` main output, plus `SWE_kg_m2`). To chain PET/CFE, copy the
+  generated module block into your multi-module realization.
+- The library must be built against the same Boost as the ngen binary (a mismatch fails at load
+  with `libboost_serialization.so.x not found`). Tested: 3 catchments, two months, with no
+  temperature-range warnings.
+
 ### Static grids
 
 LAI, canopy cover (`cc`, fraction 0-1), canopy height (`hcan`, m), `slope` and `aspect` (degrees)
@@ -176,10 +203,10 @@ python -m pytest tests
 The suite is pure Python (no UEB build, no network). It covers naming, `control.dat` rewriting,
 the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspect handling, cell cap),
 NetCDF sources, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
-Tmin/Tmax tool.
+Tmin/Tmax tool and realization generator.
 
 ## Known gaps
 
-Static-grid fetching and synthetic grids, realization generation, and an integration test that runs UEB on a generated case (which would also
+Static-grid fetching and synthetic grids, chaining PET/CFE in the generated realization, and an integration test that runs UEB on a generated case (which would also
 automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
 fails with "no active cell centers" rather than falling back to the centroid cell.
