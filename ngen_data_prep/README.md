@@ -1,0 +1,162 @@
+# ngen data preparation for UEB
+
+Generates the per-catchment files UEB needs to run as a `bmi_c++` module inside
+[ngen](https://github.com/NOAA-OWP/ngen): `control.dat`, `param.dat`, `siteinitial.dat`,
+`inputcontrol.dat`, `outputcontrol.dat`, and gridded NetCDFs (`watershed.nc`, `latitude.nc`,
+`longitude.nc`, and static grids such as `LAI.nc`, `cc.nc`, `hcan.nc`, `slope.nc`, `aspect.nc`).
+
+Tool: `build_ueb_config_grids.py` (default templates in `ueb_templates/`). Items marked
+**(planned)** are not implemented yet.
+
+## Install
+
+Python 3.9+ is needed. Use an isolated environment: geopandas, rasterio and netCDF4 bring
+compiled GDAL/PROJ/HDF5 libraries that can clash with a system Python, and the builder needs
+`geopandas>=1.0`.
+
+**Recommended: [uv](https://docs.astral.sh/uv/)**
+
+```bash
+cd <repo>/ngen_data_prep
+uv venv --python 3.11 && source .venv/bin/activate
+uv pip install -r requirements.txt     # use requirements-dev.txt to also run the tests
+```
+
+or run once without creating an environment yourself (use the full path to the script when
+calling it from the ngen run directory):
+
+```bash
+uv run --python 3.11 --no-project --with-requirements <repo>/ngen_data_prep/requirements.txt \
+    python <repo>/ngen_data_prep/build_ueb_config_grids.py --help
+```
+
+**Alternative: venv + pip**
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt        # or requirements-dev.txt for the tests
+```
+
+**conda/mamba**: if pip cannot install rasterio or geopandas (some HPC systems), create an
+environment from conda-forge with the packages listed in `requirements.txt`.
+
+The Quick start below assumes the environment is active (`python` is its interpreter).
+
+## Quick start
+
+Run it from the ngen run directory: every path written into the UEB files is relative to
+`--project-root` (default: the current directory), and `--output` must be under it.
+
+```bash
+cd <ngen run dir>
+python <repo>/ngen_data_prep/build_ueb_config_grids.py \
+    --geojson config/catchments.geojson \
+    --template-dir <repo>/ngen_data_prep/ueb_templates \
+    --resolution 250 \
+    --start 2015-12-01 --end 2015-12-30T23 --dt 1 \
+    --grid LAI=spatial/lai.tif --grid cc=spatial/cc.tif --grid hcan=spatial/hcan.tif
+```
+
+This writes `config/cat_config/ueb/<id>/...` (default `--output`) and creates
+`outputs/ngen/<id>/`. Point the realization's UEB module at
+`./config/cat_config/ueb/{{id}}/control.dat`.
+
+### Time range
+
+UEB takes its start/end/time step from `control.dat`, not from the ngen realization (the current
+`src/bmi` code has no ngen time override), so `--start/--end/--dt` must match the realization's
+`time` block. Without them the template's dates are kept and the builder warns. The number of model
+steps is `ceil((end - start) / dt)`.
+
+`--utc-offset` defaults to 0 because ngen/AORC forcing is UTC (the old template used -7, which
+shifts solar geometry by 7 hours).
+
+### Static grids
+
+LAI, canopy cover (`cc`, fraction 0-1), canopy height (`hcan`, m), `slope` and `aspect` (degrees)
+are listed in **`siteinitial.dat`** (not `inputcontrol.dat`). They must cover the catchments'
+extent; the builder resamples them onto each catchment's grid (`--resampling`, default bilinear).
+
+- Inputs: GeoTIFF, or 2-D NetCDF with x/y or lon/lat and a resolvable CRS
+  (`--grid NAME=PATH[::VARIABLE]`; `--time-index N` picks one time slice, time is never averaged).
+- GeoTIFF scale/offset are applied. Values outside plausible ranges (LAI 0-15, `cc` 0-1,
+  `hcan` 0-100, slope 0-90, aspect 0-360) are rejected; this usually means a unit or scale problem.
+- Aspect is always resampled with nearest neighbour (it wraps at 360), and flat cells flagged `-1`
+  become 0. Compute slope/aspect on the native DEM before passing them in.
+- Nodata inside a catchment is an error because UEB ignores `_FillValue` and would feed -9999 into
+  the physics. `--fill-gaps` interpolates gaps up to 100 cells from valid data and fails beyond that.
+- Synthetic placeholder grids and automatic fetching are **(planned)**.
+
+## Design decisions
+
+Recorded so future readers know why the workflow looks the way it does.
+
+1. **Tool location**: stays in this repository and is run by the user before ngen.
+2. **Hydrofabric input**: subsetted GeoPackage (GeoJSON also supported). GeoPackage input is
+   **(planned)**.
+3. **Static grids**: user-supplied rasters first; fetching/deriving them is **(planned)** and opt-in.
+4. **Forcings**: ngen supplies all forcings through BMI. This tool does not produce forcing files,
+   except as noted in decision 6.
+5. **Multi-cell catchments report an area mean** (decided). UEB simulates every active grid cell,
+   but ngen sees one value per catchment, so `GetValuePtr` returns the mean over active cells
+   (`outputAreaMean()` in `src/bmi/bmi_ueb.cxx`). Earlier code returned only the first active cell.
+   Checked on a 12-cell case: it matches the mean of UEB's per-cell NetCDF output to float
+   precision. There is no automated test for it yet. **Use a BMI library built with this change**;
+   without it, multi-cell catchments report a single cell.
+6. **Tmin/Tmax come from the forcing CSV** (decided). UEB has ten BMI inputs including `Tmin` and
+   `Tmax` (daily minimum/maximum air temperature, degC), and ngen needs a provider for each. AORC
+   has no daily extrema, so the per-catchment forcing CSV must gain `TMIN`/`TMAX` columns (daily
+   values repeated per time step, converted to degC) and the realization must map them in
+   `variables_names_map`. This is an exception to decision 4. Producing these columns is
+   **(planned)**; the existing example realization maps only eight inputs and is out of date.
+7. **Catchment folder names** follow ngen's `{{id}}` expansion (`cat-*`); `--id-style wb` gives
+   `wb-*`. `--ids` accepts either form.
+8. **Radiation**: `--irad` defaults to 2 (decided), so ngen supplies both `Qsi` and `Qli` and the
+   realization should map both. The template's own value (1) is overridden.
+
+## Builder safeguards
+
+- **Size and memory.** `--max-cells` (default 500 active cells per catchment). Unless the BMI is
+  built with `UEB_SUPPRESS_OUTPUTS`, UEB keeps `cells x 70 outputs x steps x 4 bytes` in memory per
+  catchment (e.g. 500 cells for one hourly year is about 1.2 GB; 2000 cells is about 4.9 GB). The
+  builder prints an estimate when the time range is known. Use a coarse `--resolution` (e.g. 250 m).
+- **Outputs.** `--output-vars` (default `SWIT SWE SWISM`; `all` keeps the template's 66) controls
+  only which NetCDF files UEB writes at the end. It does **not** reduce memory, and the BMI can
+  still return any of its output variables.
+- **Point output.** The template's `0 0` point-output cell is usually padding outside the
+  catchment mask; point it at an active cell, as the cell indices are (y, x) in the generated grid.
+- **IDs.** `--ids` typos are an error; folder names must not contain whitespace (UEB's control
+  parser splits on it).
+
+## Templates
+
+`ueb_templates/` holds the working files copied per catchment. They are newer than the copies under
+`examples/bmi_test/data/ueb/` (they include the `Tmin`/`Tmax` and `Zw` records), so the example files
+are the stale ones. The templates have the record counts the C++ parsers read by position
+(32 site variables, 13 forcings, 33 parameters); a test pins this.
+
+### inputcontrol.dat
+
+- Forcing entries of type 2 or 3 need no file; ngen's `SetValue` overwrites the value. Types 0/1
+  read files at start-up and must not be used for ngen runs.
+- `v` and `RH` must stay type 3 (derived from `uebu2d`/`uebv2d`/`qair`).
+- With `irad=1` UEB computes long-wave radiation itself, so mapping `Qli` has no effect; the builder
+  defaults to `irad=2` so ngen's `Qli` is used.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
+
+The suite is pure Python (no UEB build, no network). It covers naming, `control.dat` rewriting,
+the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspect handling, cell cap),
+NetCDF sources, coordinate modes, and `outputcontrol.dat` handling.
+
+## Known gaps
+
+GeoPackage input, static-grid fetching and synthetic grids, realization generation, the Tmin/Tmax
+forcing columns, and an integration test that runs UEB on a generated case (which would also
+automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
+fails with "no active cell centers" rather than falling back to the centroid cell.

@@ -1,0 +1,15 @@
+UEBGrid Model Driver Test for TWDEF
+./config/cat_config/ueb/param.dat
+./config/cat_config/ueb/siteinitial.dat
+./config/cat_config/ueb/inputcontrol.dat
+./config/cat_config/ueb/outputcontrol.dat
+./outputs/ngen/aggout.nc 
+./config/cat_config/ueb/watershed.nc
+watershed y x
+2009 10 01 0.0    
+2010 05 30 23.0    
+1.0
+-7.0	
+0
+1 15 16
+1 1
