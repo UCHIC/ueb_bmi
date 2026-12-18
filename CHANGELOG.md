@@ -5,6 +5,12 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 
 ### Added
 
+- `ngen_data_prep/`: tool that prepares everything UEB needs to run in ngen from a hydrofabric
+  GeoPackage (or GeoJSON). `ueb_ngen_prep.py` runs three steps: `build_ueb_config_grids.py` (per-catchment
+  UEB files and grids, slope/aspect from a DEM, flagged placeholder grids), `add_daily_temperature.py`
+  (daily `Tmin`/`Tmax` derived from hourly temperature) and `generate_realization.py` (ngen realization
+  with one UEB entry per catchment). Includes Python tests and an opt-in integration test; see
+  `ngen_data_prep/README.md`.
 - VS Code Dev Container (`.devcontainer/`) and `.vscode/tasks.json`/`launch.json` for building and
   debugging this project without a native toolchain install; see `ueb-bmi-vscode-setup.md`.
 - Support for ngen to set the model's start/end time and timestep directly at initialization,

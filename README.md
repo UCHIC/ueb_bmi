@@ -76,9 +76,28 @@ As an ngen module, `libbmiuebcxx.so` is loaded via a `bmi_c++` formulation entry
 `library_file` at it — see `examples/bmi_test/run_test.bash` and its accompanying realization config
 for a full example (this requires a separately built `ngen` executable, not included in this repo).
 
+## Preparing data for ngen
+
+To run UEB in ngen you need per-catchment UEB files (`control.dat`, `param.dat`, `siteinitial.dat`,
+`inputcontrol.dat`, `outputcontrol.dat` and gridded NetCDFs), a forcing file with daily Tmin/Tmax, and
+a realization. The `ngen_data_prep/` tool generates all of them from a hydrofabric GeoPackage and
+prints the `ngen` command to run:
+
+```bash
+cd <ngen run dir>
+python <repo>/ngen_data_prep/ueb_ngen_prep.py --gpkg config/catchments.gpkg \
+    --forcing forcings/forcings.nc --grid LAI=lai.tif --grid cc=cc.tif --grid hcan=hcan.tif \
+    --dem dem.tif --start 2010-12-01 --end 2011-01-31T23 --ueb-lib <path to libbmiuebcxx.so>
+```
+
+Inside an ngen checkout, `<repo>` is `extern/ueb-bmi`. See [`ngen_data_prep/README.md`](ngen_data_prep/README.md)
+for installation, the individual scripts, design decisions and known gaps.
+
 ## How to test the software
 
-There is no automated test suite in this repo. `examples/TWDEF_onecell/` doubles as an end-to-end
+There is no automated test suite for the C++ code. The data-prep tool has its own Python tests
+(`python -m pytest ngen_data_prep/tests`, see `ngen_data_prep/README.md`), including an opt-in test
+that runs a built `run_bmiuebcxx` on generated files. `examples/TWDEF_onecell/` doubles as an end-to-end
 smoke test: build the project, run `run_bmiuebcxx` against it as shown above, and confirm it
 completes without error and produces `SWE.nc`/`SWIT.nc`/`SWISM.nc` output.
 
