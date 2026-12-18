@@ -131,6 +131,10 @@ class BmiUEB : public bmi::Bmi {
     uint64_t m_serialized_length; // needs stable location for GetValuePtr
     float _swe_kg_m2;
     float _swit_mm;
+    // Stable storage for the catchment-mean of each output variable (see outputAreaMean())
+    std::vector<float> _outvar_mean;
+    // Mean of output variable varIndex at step ostep over all active cells.
+    float outputAreaMean(int varIndex, int ostep) const;
     void load_serialized(char* data);
     void clear_serialized();
     void new_serialized();

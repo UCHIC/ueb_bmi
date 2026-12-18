@@ -18,6 +18,8 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
   configuration in `.vscode/launch.json`.
 
 ### Changed
+- Output variables returned through `GetValuePtr` are now the mean over all active cells of a
+  catchment instead of the first cell's value.
 
 - `README.md` rewritten with real project description, dependency, build, and usage documentation
   (previously the unfilled open-source project template).

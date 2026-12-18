@@ -690,6 +690,15 @@ void ueb::BmiUEB::GetValue(std::string name, void* dest) {
     }
 }
 
+float ueb::BmiUEB::outputAreaMean(int varIndex, int ostep) const {
+    if (_outvarArray.empty()) return 0.0f;
+    double sum = 0.0;
+    for (const auto& cellVars : _outvarArray) {
+        sum += cellVars[varIndex][ostep];
+    }
+    return (float)(sum / (double)_outvarArray.size());
+}
+
 void* ueb::BmiUEB::GetValuePtr(std::string name) {
     // special cases for serialization
     if (name.compare(SERIALIZATION_SIZE) == 0) {
@@ -810,7 +819,7 @@ void* ueb::BmiUEB::GetValuePtr(std::string name) {
              * so the multiplier is 1000.
              */
             	    
-            _swe_kg_m2 = _outvarArray[0][swe_i][ostep] * 1000.0f;
+            _swe_kg_m2 = outputAreaMean(swe_i, ostep) * 1000.0f;
             return (void*)&_swe_kg_m2;
         }
 
@@ -826,14 +835,18 @@ void* ueb::BmiUEB::GetValuePtr(std::string name) {
             }
 
             int swit_i = std::distance(ueb::OutControl::output_var_names.begin(), swit_it);
-            _swit_mm = _outvarArray[0][swit_i][ostep] *
+            _swit_mm = outputAreaMean(swit_i, ostep) *
                        (float)(this->GetTimeStep() / 3600.0) *
                        1000.0f;
             return (void*)&_swit_mm;
         }
 
         if (i < numOut) {
-            return (void*)&_outvarArray[0][i][ostep];
+            // UEB simulates every active cell, but ngen sees one value per catchment:
+            // return the mean over active cells (cells are equal-area grid cells).
+            if (_outvar_mean.size() < (size_t)numOut) _outvar_mean.resize(numOut, 0.0f);
+            _outvar_mean[i] = outputAreaMean(i, ostep);
+            return (void*)&_outvar_mean[i];
         }
     }
 
