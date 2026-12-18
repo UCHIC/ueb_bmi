@@ -573,7 +573,7 @@ def main():
         (dest/'siteinitial.dat').write_text(rewrite_site(templates['siteinitial.dat'],dest,root,requested,(lon,lat),args.coordinate_mode))
         (dest/'outputcontrol.dat').write_text(rewrite_outputcontrol(templates['outputcontrol.dat'],out_dir,root,args.output_vars))
         print(f'{wb}: {width} x {height}, active={int(mask.sum())}; resolution={res:g} m; files in {dest}')
-    print('Complete. Confirm ngen {{id}} expansion matches the folder names above, forcing coverage, and date range.')
+    print('Complete. Next: add Tmin/Tmax to the forcing file (add_daily_temperature.py) and write the realization (generate_realization.py), or use ueb_ngen_prep.py for all steps.')
 
 if __name__=='__main__':
     main()

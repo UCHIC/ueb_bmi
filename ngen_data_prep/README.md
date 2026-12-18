@@ -44,22 +44,29 @@ The Quick start below assumes the environment is active (`python` is its interpr
 
 ## Quick start
 
-Run it from the ngen run directory: every path written into the UEB files is relative to
-`--project-root` (default: the current directory), and `--output` must be under it.
+Run one command from the ngen run directory. Every path written into the UEB files is relative to
+the current directory (`--project-root` of the builder).
 
 ```bash
 cd <ngen run dir>
-python <repo>/ngen_data_prep/build_ueb_config_grids.py \
-    --gpkg config/catchments.gpkg \
-    --template-dir <repo>/ngen_data_prep/ueb_templates \
-    --resolution 250 \
-    --start 2015-12-01 --end 2015-12-30T23 --dt 1 \
-    --grid LAI=spatial/lai.tif --grid cc=spatial/cc.tif --grid hcan=spatial/hcan.tif
+python <repo>/ngen_data_prep/ueb_ngen_prep.py \
+    --gpkg config/catchments.gpkg --forcing forcings/forcings.nc \
+    --grid LAI=spatial/lai.tif --grid cc=spatial/cc.tif --grid hcan=spatial/hcan.tif \
+    --start 2010-12-01 --end 2011-01-31T23 --ueb-lib <path to libbmiuebcxx.so>
 ```
 
-This writes `config/cat_config/ueb/<id>/...` (default `--output`) and creates
-`outputs/ngen/<id>/`. Point the realization's UEB module at
-`./config/cat_config/ueb/{{id}}/control.dat`.
+It runs three steps in order and stops at the first failure; the time range is given once:
+
+1. `build_ueb_config_grids.py` writes `config/cat_config/ueb/<id>/...` and creates `outputs/ngen/<id>/`.
+2. `add_daily_temperature.py` writes `forcings/forcings_tminmax.nc` (see Daily Tmin/Tmax).
+3. `generate_realization.py` writes `realization_ueb.json` and prints the `ngen` command (see Realization).
+
+Wrapper options: `--layer`, `--ids a,b`, `--dt` (hours, default 1), `--resolution` (m, default 250),
+`--day-utc-offset` (Tmin/Tmax day boundary, e.g. `-7`), `--skip-tminmax` (forcing already has
+Tmin/Tmax), `--tminmax-output`, `--realization-output`, `--overwrite`. Any other option, such as
+`--fill-gaps`, `--irad` or `--resampling`, is passed to step 1. The three scripts also work on their
+own (for example to redo only Tmin/Tmax with a different day boundary); their sections below show
+the individual commands.
 
 ### Time range
 
@@ -203,7 +210,7 @@ python -m pytest tests
 The suite is pure Python (no UEB build, no network). It covers naming, `control.dat` rewriting,
 the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspect handling, cell cap),
 NetCDF sources, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
-Tmin/Tmax tool and realization generator.
+Tmin/Tmax tool, realization generator and the one-command wrapper.
 
 ## Known gaps
 
