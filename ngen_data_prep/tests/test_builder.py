@@ -498,3 +498,105 @@ def test_ids_filter_works_with_gpkg(case):
     gpkg = make_gpkg(case, ['divides'])
     run(case, '--ids', 'cat-11', source=('--gpkg', str(gpkg)))
     assert [p.name for p in case['out'].iterdir()] == ['cat-11']
+
+
+# ---- slope/aspect from a DEM, placeholder constants ---------------------------------------------
+
+def write_dem(path, fn, n=80, res=50.0, crs=5070, x0=X0 - 250, y0=Y0 + 1000):
+    """Write a DEM whose elevation is fn(row, col) on an n x n grid (row 0 is the north edge)."""
+    rows, cols = np.mgrid[0:n, 0:n]
+    with rasterio.open(path, 'w', driver='GTiff', height=n, width=n, count=1, dtype='float32', crs=crs,
+                       transform=from_origin(x0, y0, res, res), nodata=-9999) as dst:
+        dst.write(fn(rows, cols).astype('float32'), 1)
+
+
+@pytest.mark.parametrize('name,fn,aspect', [
+    ('rises_east', lambda r, c: 5.0 * c, 270.0),      # faces west
+    ('rises_west', lambda r, c: -5.0 * c, 90.0),      # faces east
+    ('rises_north', lambda r, c: -5.0 * r, 180.0),    # faces south (row 0 is north)
+    ('rises_south', lambda r, c: 5.0 * r, 0.0),       # faces north
+])
+def test_slope_aspect_of_a_plane(tmp_path, name, fn, aspect):
+    write_dem(tmp_path / 'dem.tif', fn, res=50.0)
+    slope, asp, _, _ = builder.slope_aspect_from_dem(tmp_path / 'dem.tif')
+    assert slope[10:70, 10:70] == pytest.approx(np.degrees(np.arctan(5.0 / 50.0)), abs=1e-4)
+    assert asp[10:70, 10:70] == pytest.approx(aspect, abs=1e-3)
+
+
+def test_flat_dem_gives_zero_slope_and_aspect(tmp_path):
+    write_dem(tmp_path / 'dem.tif', lambda r, c: np.full(r.shape, 100.0))
+    slope, asp, _, _ = builder.slope_aspect_from_dem(tmp_path / 'dem.tif')
+    assert slope.max() == 0 and asp.max() == 0
+
+
+def test_dem_nodata_becomes_nan_around_the_hole(tmp_path):
+    write_dem(tmp_path / 'dem.tif', lambda r, c: np.where((r == 40) & (c == 40), -9999, 5.0 * c))
+    slope, _, _, _ = builder.slope_aspect_from_dem(tmp_path / 'dem.tif')
+    assert np.isnan(slope[39:42, 39:42]).all() and np.isfinite(slope[10, 10])
+
+
+def test_geographic_dem_uses_metres(tmp_path):
+    res = 0.0001  # degrees; at 40 N one cell is about 8.5 m east-west
+    write_dem(tmp_path / 'dem.tif', lambda r, c: 1.0 * c, res=res, crs=4326, x0=-111.0, y0=40.0)
+    slope, asp, _, _ = builder.slope_aspect_from_dem(tmp_path / 'dem.tif')
+    dx = res * 111320.0 * np.cos(np.radians(40.0 - 40 * res))
+    assert slope[40, 40] == pytest.approx(np.degrees(np.arctan(1.0 / dx)), rel=0.01)
+    assert asp[40, 40] == pytest.approx(270.0, abs=1e-3)
+
+
+def test_builder_dem_writes_slope_and_aspect_grids(case):
+    write_dem(case['tmp'] / 'dem.tif', lambda r, c: 5.0 * c)
+    run(case, '--dem', case['tmp'] / 'dem.tif')
+    d = case['out'] / 'cat-10'
+    with xr.open_dataset(d / 'slope.nc') as s, xr.open_dataset(d / 'aspect.nc') as a, \
+            xr.open_dataset(d / 'watershed.nc') as w:
+        inside = w['watershed'].values == 1
+        assert s['slope'].values[inside] == pytest.approx(np.degrees(np.arctan(0.1)), abs=1e-3)
+        assert a['aspect'].values[inside] == pytest.approx(270.0)
+    site = (d / 'siteinitial.dat').read_text()
+    assert 'slope.nc slope' in site and 'aspect.nc aspect' in site
+
+
+def test_dem_conflicts_with_slope_grid(case):
+    write_dem(case['tmp'] / 'dem.tif', lambda r, c: 5.0 * c)
+    write_tif(case['tmp'] / 'slope.tif', 3.0)
+    with pytest.raises(SystemExit):
+        run(case, '--dem', case['tmp'] / 'dem.tif', '--grid', f"slope={case['tmp'] / 'slope.tif'}")
+
+
+def test_constant_grid_is_written_and_flagged(case, capsys):
+    run(case, '--constant', 'hcan=12.5')
+    with xr.open_dataset(case['out'] / 'cat-10' / 'hcan.nc') as ds, \
+            xr.open_dataset(case['out'] / 'cat-10' / 'watershed.nc') as w:
+        inside = w['watershed'].values == 1
+        assert ds['hcan'].values[inside] == pytest.approx(12.5)
+        assert 'PLACEHOLDER' in ds.attrs['note']
+    err = capsys.readouterr().err
+    assert 'PLACEHOLDER constant grids in use' in err and 'hcan=12.5' in err
+
+
+def test_constant_out_of_range_or_duplicate_rejected(case):
+    with pytest.raises(SystemExit):
+        run(case, '--constant', 'cc=1.5')
+    with pytest.raises(SystemExit):
+        run(case, '--constant', 'foo=1')
+    with pytest.raises(SystemExit):
+        run(case, '--constant', 'LAI=3')  # LAI already given by --lai
+
+
+def test_synthetic_fills_only_missing_grids(case, capsys):
+    run(case, '--synthetic')  # --lai is supplied by the helper and must be kept
+    d = case['out'] / 'cat-10'
+    assert all((d / f'{n}.nc').exists() for n in ('LAI', 'cc', 'hcan', 'slope', 'aspect'))
+    with xr.open_dataset(d / 'LAI.nc') as lai, xr.open_dataset(d / 'cc.nc') as cc, \
+            xr.open_dataset(d / 'watershed.nc') as w:
+        inside = w['watershed'].values == 1
+        assert lai['LAI'].values[inside] == pytest.approx(2.0) and 'note' not in lai.attrs  # real raster (2.0)
+        assert cc['cc'].values[inside] == pytest.approx(0.5)
+        assert 'PLACEHOLDER' in cc.attrs['note']
+    assert 'cc=0.5' in capsys.readouterr().err and 'LAI=' not in capsys.readouterr().err
+
+
+def test_synthetic_alone_runs_without_any_raster(case):
+    run(case, '--synthetic', lai=False)
+    assert (case['out'] / 'cat-11' / 'aspect.nc').exists()

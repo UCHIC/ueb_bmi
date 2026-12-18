@@ -139,7 +139,20 @@ extent; the builder resamples them onto each catchment's grid (`--resampling`, d
   become 0. Compute slope/aspect on the native DEM before passing them in.
 - Nodata inside a catchment is an error because UEB ignores `_FillValue` and would feed -9999 into
   the physics. `--fill-gaps` interpolates gaps up to 100 cells from valid data and fails beyond that.
-- Synthetic placeholder grids and automatic fetching are **(planned)**.
+- **Slope and aspect from a DEM:** `--dem dem.tif` derives both on the DEM's native grid (Horn's 3x3
+  method, as GDAL does), then resamples them like any other grid (aspect nearest-neighbour). Aspect
+  is the compass bearing the slope faces, clockwise from north; flat cells are 0. A DEM in
+  degrees is handled (cell size converted to metres), but a projected DEM is preferable. The DEM is
+  read whole, so clip it to the study area first. Cells with no elevation become nodata, which is
+  an error inside a catchment unless `--fill-gaps`. `--dem` cannot be combined with `--grid slope=`
+  or `--grid aspect=`.
+- **Placeholders for testing the chain:** `--constant NAME=VALUE` (repeatable; LAI, cc, hcan,
+  slope, aspect) writes a uniform grid, and `--synthetic` fills every grid you did not supply with
+  LAI 2, cc 0.5, hcan 10 m, slope 0, aspect 0. Each use prints a `PLACEHOLDER` warning and marks the
+  NetCDF with a `note` attribute. These runs only exercise the pipeline: results are not science.
+  Real values always win over `--synthetic`.
+- Automatic fetching of a DEM, canopy cover/height and LAI is **(planned)** and will be opt-in.
+
 
 ## Design decisions
 
@@ -209,11 +222,11 @@ python -m pytest tests
 
 The suite is pure Python (no UEB build, no network). It covers naming, `control.dat` rewriting,
 the safeguards above (nodata/gap filling, scale factors, plausible ranges, aspect handling, cell cap),
-NetCDF sources, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
+NetCDF sources, slope/aspect from a DEM, placeholder grids, coordinate modes, GeoPackage input, `outputcontrol.dat` handling, and the daily
 Tmin/Tmax tool, realization generator and the one-command wrapper.
 
 ## Known gaps
 
-Static-grid fetching and synthetic grids, chaining PET/CFE in the generated realization, and an integration test that runs UEB on a generated case (which would also
+Static-grid fetching, chaining PET/CFE in the generated realization, and an integration test that runs UEB on a generated case (which would also
 automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
 fails with "no active cell centers" rather than falling back to the centroid cell.

@@ -30,6 +30,7 @@ from collections import OrderedDict
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 import geopandas as gpd
 import numpy as np
@@ -61,6 +62,71 @@ UNIT_DEFAULTS = {
     'aspect': 'degrees', 'latitude': 'degrees_north',
     'longitude': 'degrees_east',
 }
+
+
+# Placeholder values used by --synthetic for any static grid that was not supplied.
+SYNTHETIC_DEFAULTS = {'LAI': 2.0, 'cc': 0.5, 'hcan': 10.0, 'slope': 0.0, 'aspect': 0.0}
+
+
+def parse_constant(text):
+    """Parse a --constant NAME=VALUE argument into (canonical name, float), checking the plausible range."""
+    name, sep, value = text.partition('=')
+    canonical = next((k for k in SYNTHETIC_DEFAULTS if k.lower() == name.strip().lower()), None)
+    if not sep or canonical is None:
+        raise argparse.ArgumentTypeError(f"--constant expects NAME=VALUE with NAME in {sorted(SYNTHETIC_DEFAULTS)}")
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f'--constant {canonical}: {value!r} is not a number') from exc
+    lo, hi = VALID_RANGES[canonical]
+    if not (lo <= number <= hi):
+        raise argparse.ArgumentTypeError(f'--constant {canonical}={number:g} is outside {lo:g}..{hi:g}')
+    return canonical, number
+
+
+def slope_aspect_from_dem(path):
+    """Return (slope_deg, aspect_deg, transform, crs) from a DEM on its native grid (Horn 3x3 method).
+
+    Aspect is the compass bearing the slope faces (clockwise from north, 0-360); flat cells get 0.
+    Cells that are, or touch, DEM nodata are NaN. A geographic DEM is handled by converting degrees to metres.
+    """
+    with rasterio.open(path) as src:
+        if src.crs is None:
+            raise ValueError(f'DEM lacks CRS: {path}')
+        z = src.read(1).astype(np.float64)
+        if src.nodata is not None:
+            z[z == src.nodata] = np.nan
+        transform, crs = src.transform, src.crs
+        bounds_top = src.bounds.top
+    z[~np.isfinite(z)] = np.nan
+    ny, nx = z.shape
+    xres, yres = abs(transform.a), abs(transform.e)
+    if crs.is_geographic:
+        lat = bounds_top - (np.arange(ny) + 0.5) * yres
+        dx = (xres * 111320.0 * np.cos(np.radians(lat)))[:, None]
+        dy = yres * 110540.0
+    else:
+        dx, dy = xres, yres
+    zp = np.pad(z, 1, mode='edge')
+    a, b, c = zp[:-2, :-2], zp[:-2, 1:-1], zp[:-2, 2:]
+    d, f = zp[1:-1, :-2], zp[1:-1, 2:]
+    g, h, i = zp[2:, :-2], zp[2:, 1:-1], zp[2:, 2:]
+    dz_east = ((c + 2 * f + i) - (a + 2 * d + g)) / (8 * dx)
+    dz_north = ((a + 2 * b + c) - (g + 2 * h + i)) / (8 * dy)  # rows run north to south
+    slope = np.degrees(np.arctan(np.hypot(dz_east, dz_north)))
+    aspect = np.degrees(np.arctan2(-dz_east, -dz_north)) % 360.0
+    aspect = np.where(np.hypot(dz_east, dz_north) == 0, 0.0, aspect)
+    slope[np.isnan(z)] = np.nan  # a cell without elevation has no slope either
+    aspect[np.isnan(z)] = np.nan
+    return slope.astype(np.float32), aspect.astype(np.float32), transform, crs
+
+
+def write_tif(path, data, transform, crs):
+    """Write a float32 GeoTIFF with NaN replaced by the nodata sentinel."""
+    arr = np.where(np.isfinite(data), data, NODATA_F).astype(np.float32)
+    with rasterio.open(path, 'w', driver='GTiff', height=arr.shape[0], width=arr.shape[1], count=1,
+                       dtype='float32', crs=crs, transform=transform, nodata=float(NODATA_F)) as dst:
+        dst.write(arr, 1)
 
 
 def parse_grid(text):
@@ -236,7 +302,7 @@ def resample_source(path, variable, shape, transform, crs, method, time_index):
     return dst, units
 
 
-def write_grid(path, name, data, xs, ys, crs, unit, integer=False):
+def write_grid(path, name, data, xs, ys, crs, unit, integer=False, note=None):
     """Write a 2D (y, x) grid to a CF-style NetCDF file with x/y coordinates and CRS metadata, as UEB expects."""
     dtype = np.int32 if integer else np.float32
     fill = NODATA_I if integer else NODATA_F
@@ -249,6 +315,7 @@ def write_grid(path, name, data, xs, ys, crs, unit, integer=False):
                                                  'spatial_ref':PyCRS.from_user_input(crs).to_wkt(),
                                                  'crs_wkt':PyCRS.from_user_input(crs).to_wkt()})
     ds[name].attrs.update(long_name=name, units=unit,grid_mapping='crs')
+    if note: ds.attrs['note']=note
     ds.to_netcdf(path,format='NETCDF4',engine='netcdf4',encoding={
         name:{'dtype':np.dtype(dtype).name,'_FillValue':fill,'zlib':True,'complevel':3},
         'x':{'dtype':'float32','_FillValue':None},'y':{'dtype':'float32','_FillValue':None},
@@ -426,6 +493,9 @@ def main():
     ap.add_argument('--epsg',type=int,default=5070,help='Target projected CRS, default EPSG:5070')
     ap.add_argument('--ids', nargs='+',help='Optional selection: divide_id cat-... or id wb-...; default all')
     ap.add_argument('--grid',action='append',type=parse_grid,default=[],metavar='NAME=PATH[::VAR]',help='Any static 2D NetCDF/GeoTIFF spatial variable; repeat as needed')
+    ap.add_argument('--dem',type=Path,help='DEM GeoTIFF; slope and aspect (degrees) are derived on its native grid, then resampled. Clip it to the area first (it is read whole)')
+    ap.add_argument('--constant',action='append',default=[],type=parse_constant,metavar='NAME=VALUE',help='PLACEHOLDER constant grid for LAI, cc, hcan, slope or aspect (repeat); not real data')
+    ap.add_argument('--synthetic',action='store_true',help='PLACEHOLDER: fill every static grid not supplied with LAI=2, cc=0.5, hcan=10 m, slope=0, aspect=0. For testing the chain only')
     ap.add_argument('--lai',type=Path,help='Convenience alias for --grid LAI=FILE')
     ap.add_argument('--time-index',type=int,default=0,help='Time slice for multi-dimensional NetCDF sources (default 0)')
     ap.add_argument('--resampling',choices=('nearest','bilinear','average','cubic'),default='bilinear')
@@ -467,6 +537,31 @@ def main():
         if 'LAI' in requested: ap.error('Use either --lai or --grid LAI=...')
         if not args.lai.is_file(): ap.error(f'Missing LAI file: {args.lai}')
         requested['LAI']=(args.lai,None)
+    tmp=tempfile.TemporaryDirectory()  # derived slope/aspect rasters; removed when main() ends
+    if args.dem:
+        if not args.dem.is_file(): ap.error(f'Missing DEM file: {args.dem}')
+        for name in ('slope','aspect'):
+            if name in requested: ap.error(f'Use either --dem or --grid {name}=...')
+        try:
+            slope,aspect,dem_transform,dem_crs=slope_aspect_from_dem(args.dem)
+        except ValueError as exc:
+            ap.error(str(exc))
+        for name,arr in (('slope',slope),('aspect',aspect)):
+            write_tif(Path(tmp.name)/f'{name}.tif',arr,dem_transform,dem_crs)
+            requested[name]=(Path(tmp.name)/f'{name}.tif',None)
+        print(f'NOTICE: slope and aspect derived from {args.dem} (Horn method, native grid).',file=sys.stderr)
+    constants=OrderedDict()
+    for name,value in args.constant:
+        if name in requested or name in constants: ap.error(f'{name} given more than once (--grid/--lai/--dem/--constant)')
+        constants[name]=value
+    if args.synthetic:
+        for name,value in SYNTHETIC_DEFAULTS.items():
+            if name not in requested and name not in constants: constants[name]=value
+    for name,value in constants.items():
+        requested[name]=(None,value)  # path None marks a placeholder constant
+    if constants:
+        print('WARNING: PLACEHOLDER constant grids in use, not real data: '+', '.join(f'{k}={v:g}' for k,v in constants.items())+
+              '. Results only test the chain; supply real rasters (--grid/--lai/--dem) for science.',file=sys.stderr)
     for name in requested:
         if name.lower() in ('watershed','crs','x','y','latitude','longitude'):
             ap.error(f'{name} is generated or reserved; use --coordinate-mode gridded for latitude/longitude')
@@ -534,7 +629,10 @@ def main():
         for name,(source,variable) in requested.items():
             # Aspect wraps at 360 deg, so interpolating it creates nonsense (359 and 1 -> 180): never interpolate.
             method=Resampling.nearest if name=='aspect' else getattr(Resampling,args.resampling)
-            arr,unit=resample_source(source,variable,mask.shape,transform,crs,method,args.time_index)
+            if source is None:
+                arr=np.full(mask.shape,variable,dtype=np.float32); unit=UNIT_DEFAULTS.get(name,'1')
+            else:
+                arr,unit=resample_source(source,variable,mask.shape,transform,crs,method,args.time_index)
             arr[~mask]=NODATA_F
             valid=mask & (arr!=NODATA_F)
             if not valid.any():
@@ -559,7 +657,8 @@ def main():
                 bad=mask & ((arr<lo)|(arr>hi))
                 if np.any(bad):
                     raise ValueError(f'{wb}: {name} has {int(bad.sum())} value(s) outside {lo:g}..{hi:g} (range seen {float(arr[mask].min()):g}..{float(arr[mask].max()):g}); check units/scale factor')
-            write_grid(dest/f'{name}.nc',name,arr,xs,ys,crs,UNIT_DEFAULTS.get(name,unit))
+            write_grid(dest/f'{name}.nc',name,arr,xs,ys,crs,UNIT_DEFAULTS.get(name,unit),
+                       note='PLACEHOLDER constant, not real data' if source is None else None)
         centroid=geom.centroid; lon,lat=trans.transform(centroid.x,centroid.y)
         # Do not adjust working model parameters or forcing-control settings.
         (dest/'param.dat').write_text(rewrite_param(templates['param.dat'],args.irad))
