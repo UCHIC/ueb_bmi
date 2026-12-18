@@ -246,6 +246,63 @@ were checked by hand in ngen and still need an ngen-based test. A UEB build made
 run on Linux and vice versa. Tested in the ngen container against a UEB built there. Note that UEB
 segfaults, rather than reporting an error, when a grid file named in `siteinitial.dat` is missing.
 
+## Checking a change in ngen (manual recipe)
+
+There is no automated ngen test (it needs an ngen build, a Boost-matched UEB library and a real
+hydrofabric, which is too much to maintain). When you change the tool, `src/bmi` or the realization
+generator, repeat this check on a few catchments. It takes a few minutes.
+
+1. **Build the UEB library where ngen runs**, against the same Boost as the ngen binary (a mismatch
+   fails at load with `libboost_serialization.so.x not found`). In the ngen devcontainer this looked
+   like the following, using a scratch directory outside the ngen checkout:
+
+   ```bash
+   cmake -S <repo> -B /tmp/uebbuild -DCMAKE_BUILD_TYPE=Release -DBOOST_ROOT=/opt/boost-built \
+       -Dewts_DIR=/opt/ewts/lib/cmake/ewts -DBMICXX_INCLUDE_DIRS=<ngen>/extern/bmi-cxx \
+       -DNETCDF_C_LIB_DIR=/usr/lib/$(gcc -dumpmachine) -DNETCDF_C_INCLUDE_DIR=/usr/include \
+       -DCMAKE_POLICY_DEFAULT_CMP0057=NEW
+   make -C /tmp/uebbuild -j4 bmiuebcxx          # -> /tmp/uebbuild/src/libbmiuebcxx.so
+   ```
+
+2. **Make a run directory** (a copy, not the ngen checkout) holding the hydrofabric GeoPackage, the
+   forcing NetCDF, and your rasters, then prepare three catchments:
+
+   ```bash
+   python <repo>/ngen_data_prep/ueb_ngen_prep.py --gpkg config.gpkg --forcing forcings/forcings.nc \
+       --dem dem.tif --synthetic --start 2010-12-01 --end 2011-01-31T23 \
+       --ueb-lib /tmp/uebbuild/src/libbmiuebcxx.so --ids cat-2861379,cat-2861380,cat-2861387
+   ```
+
+   The forcing must cover the dates, and the realization's dates come from `control.dat`. The tool
+   prints the `ngen` command, including the nexuses the catchments drain to.
+
+3. **Run ngen** from the run directory with that command, e.g.
+   `ngen config.gpkg "cat-a,cat-b" config.gpkg "nex-x,nex-y" realization_ueb.json`.
+
+4. **Check**:
+   - ngen exits 0, the log has no "Invalid supplied temperature range" lines, and
+     `outputs/ngen/<cat>.csv` has one row per step.
+   - The CSV SWE equals the mean of UEB's per-cell output over the active cells (this verifies the
+     area-mean return value). The per-cell `SWE.nc` is in metres with one extra leading time (the
+     initial state), so compare the first rows with a factor of 1000:
+
+     ```python
+     import numpy as np, pandas as pd, xarray as xr
+     cat = "cat-2861379"
+     csv = pd.read_csv(f"outputs/ngen/{cat}.csv")
+     cells = xr.open_dataset(f"outputs/ngen/{cat}/SWE.nc")["SWE"]            # (y, x, time), m
+     inside = xr.open_dataset(f"config/cat_config/ueb/{cat}/watershed.nc")["watershed"].values == 1
+     mean = cells.values[inside].mean(axis=0)
+     n = len(csv)
+     print(np.abs(csv.SWE_kg_m2.values - 1000 * mean[:n]).max())            # expect < 0.01 kg/m2
+     ```
+
+   With `--synthetic` the cells in a catchment differ only through the DEM slope/aspect, so use real
+   rasters if you need meaningful spatial results.
+
+In the ngen container this was run with the ngen repo untouched: build and run under `/tmp`, and the
+data copied there.
+
 ## Known gaps
 
 Static-grid fetching, chaining PET/CFE in the generated realization, and an ngen-based test of the area mean
