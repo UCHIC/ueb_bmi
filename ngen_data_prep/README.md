@@ -44,6 +44,9 @@ The Quick start below assumes the environment is active (`python` is its interpr
 
 ## Quick start
 
+`<repo>` below is this repository. Inside an ngen checkout it is `extern/ueb-bmi`, so the tool is at
+`extern/ueb-bmi/ngen_data_prep/` and no separate clone is needed.
+
 Run one command from the ngen run directory. Every path written into the UEB files is relative to
 the current directory (`--project-root` of the builder).
 
