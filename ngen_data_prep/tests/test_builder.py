@@ -56,8 +56,8 @@ def case(tmp_path):
             'out': root / 'config' / 'cat_config' / 'ueb', 'lai': tmp_path / 'lai.tif'}
 
 
-def run(case, *extra, templates=TEMPLATES, lai=None):
-    argv = ['build', '--geojson', str(case['geojson']), '--template-dir', str(templates),
+def run(case, *extra, templates=TEMPLATES, lai=None, source=None):
+    argv = ['build', *(source or ('--geojson', str(case['geojson']))), '--template-dir', str(templates),
             '--output', str(case['out']), '--project-root', str(case['root']),
             '--resolution', '250', *(() if lai is False else ('--lai', str(lai or case['lai']))), *map(str, extra)]
     old = sys.argv
@@ -432,3 +432,69 @@ def test_template_record_counts_match_cxx_parsers(name, expected):
     """Counts pinned to the C++ side: SiteVariables (32), ForcingVariables (13), Parameters NPARS (33)."""
     text = (TEMPLATES / f'{name}.dat').read_text().replace('\r', '').splitlines()
     assert sum(bool(re.match(r'^[A-Za-z][A-Za-z0-9_]*\s*:', l)) for l in text) == expected
+
+
+# ---- GeoPackage input ---------------------------------------------------------------------------
+
+def make_gpkg(case, layers):
+    """Write a GeoPackage holding the case catchments as 'divides' plus point layers for 'nexus'/'flowpaths'."""
+    gpkg = case['tmp'] / 'h.gpkg'
+    divides = gpd.read_file(case['geojson'])
+    for name in layers:
+        gdf = divides.assign(geometry=divides.geometry.centroid) if name in ('nexus', 'flowpaths') else divides
+        gdf.to_file(gpkg, layer=name, driver='GPKG')
+    return gpkg
+
+
+def test_gpkg_defaults_to_divides_layer(case):
+    gpkg = make_gpkg(case, ['flowpaths', 'divides', 'nexus'])
+    run(case, '--overwrite', source=('--gpkg', str(gpkg)))
+    assert sorted(p.name for p in case['out'].iterdir()) == ['cat-10', 'cat-11']
+
+
+def test_gpkg_matches_geojson_output(case):
+    run(case)
+    ref = (case['out'] / 'cat-10' / 'siteinitial.dat').read_text()
+    gpkg = make_gpkg(case, ['divides'])
+    run(case, '--overwrite', source=('--gpkg', str(gpkg)))
+    assert (case['out'] / 'cat-10' / 'siteinitial.dat').read_text() == ref
+
+
+def test_gpkg_explicit_layer(case):
+    gpkg = make_gpkg(case, ['catchments', 'nexus'])
+    run(case, '--layer', 'catchments', source=('--gpkg', str(gpkg)))
+    assert (case['out'] / 'cat-11' / 'control.dat').is_file()
+
+
+def test_gpkg_ambiguous_layers_error(case, capsys):
+    gpkg = make_gpkg(case, ['a', 'b'])
+    with pytest.raises(SystemExit):
+        run(case, source=('--gpkg', str(gpkg)))
+    assert 'choose one with --layer' in capsys.readouterr().err
+
+
+def test_gpkg_missing_layer_lists_available(case, capsys):
+    gpkg = make_gpkg(case, ['divides'])
+    with pytest.raises(SystemExit):
+        run(case, '--layer', 'nope', source=('--gpkg', str(gpkg)))
+    err = capsys.readouterr().err
+    assert 'nope' in err and 'divides' in err
+
+
+def test_non_polygon_layer_rejected(case, capsys):
+    gpkg = make_gpkg(case, ['divides', 'nexus'])
+    with pytest.raises(SystemExit):
+        run(case, '--layer', 'nexus', source=('--gpkg', str(gpkg)))
+    assert 'polygons' in capsys.readouterr().err
+
+
+def test_layer_with_geojson_rejected(case, capsys):
+    with pytest.raises(SystemExit):
+        run(case, '--layer', 'divides')
+    assert '--layer only applies' in capsys.readouterr().err
+
+
+def test_ids_filter_works_with_gpkg(case):
+    gpkg = make_gpkg(case, ['divides'])
+    run(case, '--ids', 'cat-11', source=('--gpkg', str(gpkg)))
+    assert [p.name for p in case['out'].iterdir()] == ['cat-11']

@@ -50,7 +50,7 @@ Run it from the ngen run directory: every path written into the UEB files is rel
 ```bash
 cd <ngen run dir>
 python <repo>/ngen_data_prep/build_ueb_config_grids.py \
-    --geojson config/catchments.geojson \
+    --gpkg config/catchments.gpkg \
     --template-dir <repo>/ngen_data_prep/ueb_templates \
     --resolution 250 \
     --start 2015-12-01 --end 2015-12-30T23 --dt 1 \
@@ -92,8 +92,10 @@ extent; the builder resamples them onto each catchment's grid (`--resampling`, d
 Recorded so future readers know why the workflow looks the way it does.
 
 1. **Tool location**: stays in this repository and is run by the user before ngen.
-2. **Hydrofabric input**: subsetted GeoPackage (GeoJSON also supported). GeoPackage input is
-   **(planned)**.
+2. **Hydrofabric input**: subsetted GeoPackage via `--gpkg` (GeoJSON also supported via
+   `--geojson`). The polygon layer is `divides` by default (or the only layer in the file); pick
+   another with `--layer`. A layer that is not polygons is rejected with a pointer to `--layer`.
+   The file needs a CRS and a `divide_id` (`cat-*`) or `id` (`wb-*`) column.
 3. **Static grids**: user-supplied rasters first; fetching/deriving them is **(planned)** and opt-in.
 4. **Forcings**: ngen supplies all forcings through BMI. This tool does not produce forcing files,
    except as noted in decision 6.
@@ -156,7 +158,7 @@ NetCDF sources, coordinate modes, and `outputcontrol.dat` handling.
 
 ## Known gaps
 
-GeoPackage input, static-grid fetching and synthetic grids, realization generation, the Tmin/Tmax
+Static-grid fetching and synthetic grids, realization generation, the Tmin/Tmax
 forcing columns, and an integration test that runs UEB on a generated case (which would also
 automate the area-mean check) are still to do. A catchment too small for the chosen `--resolution`
 fails with "no active cell centers" rather than falling back to the centroid cell.

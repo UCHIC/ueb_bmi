@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Build catchment-specific UEB grids and configs from a hydrofabric GeoJSON.
+"""Build catchment-specific UEB grids and configs from a hydrofabric GeoPackage or GeoJSON.
 Dependencies: see requirements.txt (geopandas>=1.0, rasterio, xarray, netCDF4, numpy, pyproj).
 Each catchment gets a directory named for its ngen id: cat-<N> by default (from `divide_id`,
 or converted from `id`=wb-<N>); use --id-style wb for wb-<N>.
 Run it from the ngen run directory (or pass --project-root / absolute --output): every path
 written into the UEB files is relative to the project root, e.g. ./config/cat_config/ueb/cat-1/.
 Examples (paths are illustrative):
- python <repo>/ngen_data_prep/build_ueb_config_grids.py --geojson config/catchments.geojson \
+ python <repo>/ngen_data_prep/build_ueb_config_grids.py --gpkg config/catchments.gpkg \
     --template-dir <repo>/ngen_data_prep/ueb_templates --resolution 250 \
     --start 2015-12-01 --end 2015-12-30T23 --dt 1 \
     --grid LAI=spatial/lai.tif --grid cc=spatial/cc.tif
  python <repo>/ngen_data_prep/build_ueb_config_grids.py --geojson config/catchments.geojson \
     --template-dir <repo>/ngen_data_prep/ueb_templates --resolution 250 \
     --grid LAI=spatial/lai.nc::LAI --grid slope=spatial/slope.nc::slope --overwrite
+The hydrofabric is read from --gpkg (layer 'divides' unless --layer says otherwise) or --geojson.
 Input --grid format is OUTPUT_VARIABLE=SOURCE_PATH[::SOURCE_VARIABLE].
 Supported inputs: GeoTIFF or other rasterio raster; regular, rectilinear 2D
 NetCDF with x/y or lon/lat coordinates and a resolvable CRS. If a NetCDF
@@ -255,6 +256,26 @@ def write_grid(path, name, data, xs, ys, crs, unit, integer=False):
     ds.close()
 
 
+def read_hydrofabric(path, layer=None):
+    """Read catchment polygons from a GeoPackage (choosing the layer) or any other vector file."""
+    path = Path(path)
+    if path.suffix.lower() == '.gpkg':
+        names = [str(n) for n in gpd.list_layers(path)['name']]
+        if layer is None:
+            if 'divides' in names:
+                layer = 'divides'
+            elif len(names) == 1:
+                layer = names[0]
+            else:
+                raise ValueError(f'{path}: several layers {names}; choose one with --layer')
+        elif layer not in names:
+            raise ValueError(f'{path}: layer {layer!r} not found; available layers: {names}')
+        return gpd.read_file(path, layer=layer)
+    if layer is not None:
+        raise ValueError('--layer only applies to --gpkg input')
+    return gpd.read_file(path)
+
+
 def parse_datetime_arg(text):
     """'YYYY-MM-DD[THH[:MM]]' -> 'YYYY MM DD H.H' as UEB control.dat expects."""
     m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2})(?::(\d{2}))?)?', text.strip())
@@ -394,7 +415,10 @@ def rewrite_outputcontrol(template, output_dir, root, keep_vars=None):
 def main():
     """Command-line entry point: build per-catchment UEB config files and grids from a hydrofabric file."""
     ap=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--geojson', type=Path,required=True)
+    src=ap.add_mutually_exclusive_group(required=True)
+    src.add_argument('--gpkg', type=Path,help='Hydrofabric GeoPackage (e.g. a subset); catchments come from the --layer layer')
+    src.add_argument('--geojson', type=Path,help='Hydrofabric catchment polygons as GeoJSON (or any other vector file)')
+    ap.add_argument('--layer',help="GeoPackage layer holding the catchment polygons (default: 'divides', or the only layer)")
     ap.add_argument('--template-dir', type=Path, required=True,help='Directory containing WORKING control.dat, siteinitial.dat, param.dat, inputcontrol.dat, outputcontrol.dat')
     ap.add_argument('--output',type=Path,default=Path('config/cat_config/ueb'))
     ap.add_argument('--project-root',type=Path,default=Path('.'),help='ngen run root, default current directory')
@@ -454,10 +478,16 @@ def main():
     axis_units=PyCRS.from_epsg(args.epsg).axis_info
     if axis_units and not all(a.unit_name.lower() in ('metre','meter','metres','meters') for a in axis_units[:2]):
         ap.error('Target EPSG coordinates must be measured in metres')
-    gdf=gpd.read_file(args.geojson)
-    if gdf.crs is None: ap.error('GeoJSON CRS missing; cannot rasterize correctly')
+    source=args.gpkg or args.geojson
+    try:
+        gdf=read_hydrofabric(source,args.layer)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if gdf.crs is None: ap.error(f'{source}: CRS missing; cannot rasterize correctly')
     if 'id' not in gdf.columns and 'divide_id' not in gdf.columns:
-        ap.error('GeoJSON needs id=wb-... or divide_id=cat-...')
+        ap.error(f'{source}: needs id=wb-... or divide_id=cat-... columns')
+    if not gdf.geom_type.isin(['Polygon','MultiPolygon']).all():
+        ap.error(f'{source}: layer must contain polygons (got {sorted(set(gdf.geom_type))}); for a hydrofabric GeoPackage use --layer divides')
     gdf=gdf.copy()
     gdf['_wb_id']=gdf.apply(lambda r: output_name(r,args.id_style),axis=1)
     gdf['_aliases']=gdf.apply(id_aliases,axis=1)
