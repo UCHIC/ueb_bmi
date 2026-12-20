@@ -259,7 +259,7 @@ def test_rewrite_control_rejects_unexpected_layout(tmp_path):
     bad = (TEMPLATES / 'control.dat').read_text().splitlines()
     bad[7] = 'watershed'
     with pytest.raises(ValueError, match='layout'):
-        builder.rewrite_control('\n'.join(bad), tmp_path / 'c', tmp_path / 'd', tmp_path / 'o', tmp_path)
+        builder.rewrite_control('\n'.join(bad), tmp_path / 'd', tmp_path / 'o', tmp_path)
 
 
 @pytest.mark.parametrize('text,expected', [

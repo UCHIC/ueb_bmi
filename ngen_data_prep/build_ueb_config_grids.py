@@ -27,10 +27,11 @@ realization. Use a working ngen realization with init_config
 
 import argparse
 from collections import OrderedDict
+from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 import geopandas as gpd
 import numpy as np
@@ -113,20 +114,14 @@ def slope_aspect_from_dem(path):
     g, h, i = zp[2:, :-2], zp[2:, 1:-1], zp[2:, 2:]
     dz_east = ((c + 2 * f + i) - (a + 2 * d + g)) / (8 * dx)
     dz_north = ((a + 2 * b + c) - (g + 2 * h + i)) / (8 * dy)  # rows run north to south
-    slope = np.degrees(np.arctan(np.hypot(dz_east, dz_north)))
+    grad = np.hypot(dz_east, dz_north)
+    slope = np.degrees(np.arctan(grad))
     aspect = np.degrees(np.arctan2(-dz_east, -dz_north)) % 360.0
-    aspect = np.where(np.hypot(dz_east, dz_north) == 0, 0.0, aspect)
-    slope[np.isnan(z)] = np.nan  # a cell without elevation has no slope either
-    aspect[np.isnan(z)] = np.nan
+    aspect[grad == 0] = 0.0
+    no_elev = np.isnan(z)  # a cell without elevation has no slope either
+    slope[no_elev] = np.nan
+    aspect[no_elev] = np.nan
     return slope.astype(np.float32), aspect.astype(np.float32), transform, crs
-
-
-def write_tif(path, data, transform, crs):
-    """Write a float32 GeoTIFF with NaN replaced by the nodata sentinel."""
-    arr = np.where(np.isfinite(data), data, NODATA_F).astype(np.float32)
-    with rasterio.open(path, 'w', driver='GTiff', height=arr.shape[0], width=arr.shape[1], count=1,
-                       dtype='float32', crs=crs, transform=transform, nodata=float(NODATA_F)) as dst:
-        dst.write(arr, 1)
 
 
 def parse_grid(text):
@@ -262,11 +257,10 @@ def load_nc_source(path, var, time_index):
         return array, source_transform, src_crs, float(NODATA_F), str(units)
 
 
-def resample_source(path, variable, shape, transform, crs, method, time_index):
-    """Read a GeoTIFF or NetCDF source and resample it onto the catchment grid (shape/transform/crs)."""
+def load_source(path, variable, time_index):
+    """Read a GeoTIFF or NetCDF source once, on its native grid: (array, transform, crs, nodata, units)."""
     if path.suffix.lower() in ('.nc', '.nc4', '.cdf'):
-        arr, src_transform, src_crs, src_nodata, units = load_nc_source(path, variable, time_index)
-        source = arr
+        source, src_transform, src_crs, src_nodata, units = load_nc_source(path, variable, time_index)
     else:
         with rasterio.open(path) as src:
             if src.crs is None:
@@ -294,12 +288,26 @@ def resample_source(path, variable, shape, transform, crs, method, time_index):
     if src_nodata is None:
         source[~np.isfinite(source)] = NODATA_F
         src_nodata = float(NODATA_F)
+    return source, src_transform, src_crs, src_nodata, units
+
+
+def resample_to(loaded, shape, transform, crs, method):
+    """Resample a load_source() result onto the catchment grid (shape/transform/crs); return (array, units)."""
+    source, src_transform, src_crs, src_nodata, units = loaded
     dst = np.full(shape, NODATA_F, dtype=np.float32)
     reproject(source=source, destination=dst, src_transform=src_transform,
               src_crs=src_crs, src_nodata=src_nodata, dst_transform=transform,
               dst_crs=crs, dst_nodata=float(NODATA_F), resampling=method)
     dst[~np.isfinite(dst)] = NODATA_F
     return dst, units
+
+
+@lru_cache(maxsize=None)
+def crs_attrs(crs):
+    """CF grid-mapping attributes for crs; cached because every grid of every catchment shares one CRS."""
+    pc = PyCRS.from_user_input(crs)
+    wkt = pc.to_wkt()
+    return {'grid_mapping_name': pc.to_cf().get('grid_mapping_name', 'unknown'), 'spatial_ref': wkt, 'crs_wkt': wkt}
 
 
 def write_grid(path, name, data, xs, ys, crs, unit, integer=False, note=None):
@@ -311,9 +319,7 @@ def write_grid(path, name, data, xs, ys, crs, unit, integer=False, note=None):
                     attrs={'Conventions':'CF-1.8','source':'UEB hydrofabric grid builder'})
     ds['x'].attrs.update(standard_name='projection_x_coordinate', units='m', long_name='x coordinate of projection')
     ds['y'].attrs.update(standard_name='projection_y_coordinate', units='m', long_name='y coordinate of projection')
-    ds['crs'] = xr.DataArray(np.int32(0), attrs={'grid_mapping_name':PyCRS.from_user_input(crs).to_cf().get('grid_mapping_name','unknown'),
-                                                 'spatial_ref':PyCRS.from_user_input(crs).to_wkt(),
-                                                 'crs_wkt':PyCRS.from_user_input(crs).to_wkt()})
+    ds['crs'] = xr.DataArray(np.int32(0), attrs=dict(crs_attrs(crs)))
     ds[name].attrs.update(long_name=name, units=unit,grid_mapping='crs')
     if note: ds.attrs['note']=note
     ds.to_netcdf(path,format='NETCDF4',engine='netcdf4',encoding={
@@ -355,9 +361,9 @@ def parse_datetime_arg(text):
     return f'{int(y):04d} {int(mo):02d} {int(d):02d} {hour:.1f}'
 
 
-def rewrite_control(template, dest, directory, output_dir, root,
+def rewrite_control(template, directory, output_dir, root,
                     start=None, end=None, dt_hours=None, utc_offset=None):
-    """Rewrite file paths (and optionally start/end/dt/UTC offset) in control.dat.
+    """Return control.dat text with file paths (and optionally start/end/dt/UTC offset) rewritten.
 
     Layout (positional, validated): 0 title; 1-4 param/site/input/output files; 5 aggregated
     output; 6 watershed file; 7 'watershed y x'; 8 start; 9 end; 10 dt (hours); 11 UTC offset.
@@ -380,26 +386,26 @@ def rewrite_control(template, dest, directory, output_dir, root,
     if end is not None: lines[9]=end
     if dt_hours is not None: lines[10]=f'{dt_hours:g}'
     if utc_offset is not None: lines[11]=f'{utc_offset:g}'
-    dest.write_text('\n'.join(lines)+'\n')
+    return '\n'.join(lines)+'\n'
 
 
 def rewrite_site(template, directory, root, grids, centroid, coord_mode):
     """Return siteinitial.dat text with gridded variables pointed at this catchment's NetCDFs and lat/lon set to grids or centroid constants."""
     lines=template.splitlines()
     # Each site record occupies 3 lines: label, type, value/path.
-    known=set(SUPPORTED_SITE_NAMES)
+    prefix=rel_to_root(directory,root)
     seen=set()
     for idx, line in enumerate(lines):
         m=re.match(r'^\s*([A-Za-z][A-Za-z0-9_]*)\s*:',line)
         if not m: continue
         key=m.group(1).lower()
-        if key not in known: continue
+        if key not in SUPPORTED_SITE_NAMES: continue
         if idx+2>=len(lines): raise ValueError(f'Incomplete siteinitial.dat record {key}')
         seen.add(key)
         canonical=SUPPORTED_SITE_NAMES[key]
         if canonical in grids or (coord_mode == 'gridded' and canonical in ('latitude','longitude')):
             lines[idx+1]='1'
-            lines[idx+2]=f'{rel_to_root(directory,root)}/{canonical}.nc {canonical}'
+            lines[idx+2]=f'{prefix}/{canonical}.nc {canonical}'
         elif canonical in ('latitude','longitude'):
             lines[idx+1]='0'
             lines[idx+2]=f'{centroid[1] if canonical=="latitude" else centroid[0]:.7f}'
@@ -408,19 +414,13 @@ def rewrite_site(template, directory, root, grids, centroid, coord_mode):
         elif lines[idx+1].strip()=='1':
             raise ValueError(f'Template needs {canonical}.nc but no --grid {canonical}=... supplied')
     if 'lai' not in seen: raise ValueError('Template siteinitial.dat missing lai record')
-    missing={x.lower() for x in grids if x in SUPPORTED_SITE_NAMES.values()}-seen
+    missing={x.lower() for x in grids if x.lower() in SUPPORTED_SITE_NAMES}-seen
     if missing: raise ValueError(f'Site variables not found in template: {sorted(missing)}')
     return '\n'.join(lines)+'\n'
 
 
-def lines_of(path):
-    """Return the lines of a text file."""
-    return Path(path).read_text().splitlines()
-
-
 def count_steps(control_lines):
     """Number of model steps implied by control.dat start/end/dt, or None if unparsable."""
-    from datetime import datetime, timedelta
     try:
         def parse(rec):
             """Convert a 'YYYY MM DD H.H' control record to a datetime."""
@@ -449,6 +449,7 @@ def rewrite_outputcontrol(template, output_dir, root, keep_vars=None):
     """Return outputcontrol.dat text with output paths moved to output_dir and NetCDF outputs limited to keep_vars."""
     # Drop trailing '//' comments (UEB ignores them; they would otherwise break integer parsing).
     lines=[l.split('//')[0].rstrip() for l in template.splitlines()]
+    keep=None if keep_vars is None or 'all' in keep_vars else set(keep_vars)
     # Read record counts rather than blindly rewriting strings or comments.
     if len(lines)<4: raise ValueError('outputcontrol.dat template too short')
     try:
@@ -469,10 +470,10 @@ def rewrite_outputcontrol(template, output_dir, root, keep_vars=None):
         fields=lines[idx].split()
         if len(fields)<3: raise ValueError(f'Invalid nc-output record {lines[idx]!r}')
         fields[1]=prefix+'/'+Path(fields[1]).name
-        if keep_vars is None or 'all' in keep_vars or fields[0] in keep_vars:
+        if keep is None or fields[0] in keep:
             kept.append(' '.join(fields))
-    if keep_vars is not None and 'all' not in keep_vars:
-        missing=set(keep_vars)-{k.split()[0] for k in kept}
+    if keep is not None:
+        missing=keep-{k.split()[0] for k in kept}
         if missing: raise ValueError(f'--output-vars not in outputcontrol template: {sorted(missing)}')
     lines[nc_count_at]=str(len(kept))
     lines[nc_count_at+1:nc_count_at+1+nnc]=kept
@@ -529,7 +530,7 @@ def main():
         templates[filename]=path.read_text()
     requested=OrderedDict()
     for name,path,variable in args.grid:
-        canonical=next((v for v in SUPPORTED_SITE_NAMES.values() if v.lower()==name.lower()),name)
+        canonical=SUPPORTED_SITE_NAMES.get(name.lower(),name)
         if canonical in requested: ap.error(f'Duplicate --grid variable: {canonical}')
         if not path.is_file(): ap.error(f'Missing grid file: {path}')
         requested[canonical]=(path,variable)
@@ -537,7 +538,7 @@ def main():
         if 'LAI' in requested: ap.error('Use either --lai or --grid LAI=...')
         if not args.lai.is_file(): ap.error(f'Missing LAI file: {args.lai}')
         requested['LAI']=(args.lai,None)
-    tmp=tempfile.TemporaryDirectory()  # derived slope/aspect rasters; removed when main() ends
+    derived=OrderedDict()  # name -> load_source()-style tuple computed in memory (slope/aspect from --dem)
     if args.dem:
         if not args.dem.is_file(): ap.error(f'Missing DEM file: {args.dem}')
         for name in ('slope','aspect'):
@@ -547,30 +548,28 @@ def main():
         except ValueError as exc:
             ap.error(str(exc))
         for name,arr in (('slope',slope),('aspect',aspect)):
-            write_tif(Path(tmp.name)/f'{name}.tif',arr,dem_transform,dem_crs)
-            requested[name]=(Path(tmp.name)/f'{name}.tif',None)
+            derived[name]=(np.where(np.isfinite(arr),arr,NODATA_F),dem_transform,dem_crs,float(NODATA_F),UNIT_DEFAULTS[name])
         print(f'NOTICE: slope and aspect derived from {args.dem} (Horn method, native grid).',file=sys.stderr)
     constants=OrderedDict()
     for name,value in args.constant:
-        if name in requested or name in constants: ap.error(f'{name} given more than once (--grid/--lai/--dem/--constant)')
+        if name in requested or name in derived or name in constants: ap.error(f'{name} given more than once (--grid/--lai/--dem/--constant)')
         constants[name]=value
     if args.synthetic:
         for name,value in SYNTHETIC_DEFAULTS.items():
-            if name not in requested and name not in constants: constants[name]=value
-    for name,value in constants.items():
-        requested[name]=(None,value)  # path None marks a placeholder constant
+            if name not in requested and name not in derived and name not in constants: constants[name]=value
     if constants:
         print('WARNING: PLACEHOLDER constant grids in use, not real data: '+', '.join(f'{k}={v:g}' for k,v in constants.items())+
               '. Results only test the chain; supply real rasters (--grid/--lai/--dem) for science.',file=sys.stderr)
-    for name in requested:
+    for name in (*requested,*derived,*constants):
         if name.lower() in ('watershed','crs','x','y','latitude','longitude'):
             ap.error(f'{name} is generated or reserved; use --coordinate-mode gridded for latitude/longitude')
         if name not in SUPPORTED_SITE_NAMES.values():
             print(f'NOTICE: {name} is an extra NetCDF grid, not referenced by siteinitial.dat unless your UEB source supports it.',file=sys.stderr)
     crs=RioCRS.from_epsg(args.epsg)
-    if not PyCRS.from_epsg(args.epsg).is_projected:
+    target=PyCRS.from_epsg(args.epsg)
+    if not target.is_projected:
         ap.error('--epsg must identify a projected CRS with metre coordinates')
-    axis_units=PyCRS.from_epsg(args.epsg).axis_info
+    axis_units=target.axis_info
     if axis_units and not all(a.unit_name.lower() in ('metre','meter','metres','meters') for a in axis_units[:2]):
         ap.error('Target EPSG coordinates must be measured in metres')
     source=args.gpkg or args.geojson
@@ -583,7 +582,6 @@ def main():
         ap.error(f'{source}: needs id=wb-... or divide_id=cat-... columns')
     if not gdf.geom_type.isin(['Polygon','MultiPolygon']).all():
         ap.error(f'{source}: layer must contain polygons (got {sorted(set(gdf.geom_type))}); for a hydrofabric GeoPackage use --layer divides')
-    gdf=gdf.copy()
     gdf['_wb_id']=gdf.apply(lambda r: output_name(r,args.id_style),axis=1)
     gdf['_aliases']=gdf.apply(id_aliases,axis=1)
     if args.ids:
@@ -592,10 +590,16 @@ def main():
         known=set().union(*gdf['_aliases'])
         if not chosen <= known:
             ap.error(f'Requested IDs not found in input: {sorted(chosen-known)}')
-        gdf=gdf[gdf['_aliases'].apply(lambda names: bool(names & chosen))].copy()
+        gdf=gdf[gdf['_aliases'].apply(lambda names: bool(names & chosen))]
     if gdf.empty: ap.error('No catchments selected')
     gdf=gdf.to_crs(crs)
     trans=Transformer.from_crs(crs,'EPSG:4326',always_xy=True)
+    # Read each source once on its native grid; each catchment then only reprojects a small window of it.
+    sources=OrderedDict((name,load_source(path,variable,args.time_index)) for name,(path,variable) in requested.items())
+    sources.update(derived)
+    sources.update(constants)  # a float: PLACEHOLDER constant
+    # Identical for every catchment: compute once (this also prints the irad NOTICE once).
+    param_text=rewrite_param(templates['param.dat'],args.irad)
     res=args.resolution
     for wb,rows in gdf.groupby('_wb_id',sort=False):
         geom=rows.geometry.union_all()
@@ -612,27 +616,28 @@ def main():
         ys=ymax-(np.arange(height)+0.5)*res
         mask=rasterize([(geom,1)],out_shape=(height,width),transform=transform,fill=0,dtype='uint8',all_touched=False).astype(bool)
         if not mask.any(): raise ValueError(f'{wb}: no active cell centers, choose finer resolution')
-        if int(mask.sum())>args.max_cells:
-            raise ValueError(f'{wb}: {int(mask.sum())} active cells exceeds --max-cells {args.max_cells}; use a coarser --resolution or raise --max-cells')
+        n_active=int(mask.sum())
+        if n_active>args.max_cells:
+            raise ValueError(f'{wb}: {n_active} active cells exceeds --max-cells {args.max_cells}; use a coarser --resolution or raise --max-cells')
         dest=output/wb
-        out_files=[dest/'watershed.nc',dest/'latitude.nc',dest/'longitude.nc',dest/'control.dat',dest/'siteinitial.dat',dest/'param.dat',dest/'inputcontrol.dat',dest/'outputcontrol.dat']+[dest/f'{key}.nc' for key in requested]
+        out_files=[dest/f for f in TEMPLATE_FILES]+[dest/f'{key}.nc' for key in ('watershed','latitude','longitude',*sources)]
         if not args.overwrite and any(path.exists() for path in out_files):
             raise FileExistsError(f'{dest} already has UEB files; rerun with --overwrite to replace them')
         out_dir=root/'outputs'/'ngen'/wb
-        rel_to_root(dest,root); rel_to_root(out_dir,root)
+        rel_to_root(dest,root)  # fail before writing anything outside the run root
         dest.mkdir(parents=True,exist_ok=True);out_dir.mkdir(parents=True,exist_ok=True)
         write_grid(dest/'watershed.nc','watershed',np.where(mask,1,NODATA_I),xs,ys,crs,'1',integer=True)
         XX,YY=np.meshgrid(xs,ys)
         lons,lats=trans.transform(XX,YY)
         for key,arr in (('latitude',lats),('longitude',lons)):
             write_grid(dest/f'{key}.nc',key,np.where(mask,arr,NODATA_F),xs,ys,crs,UNIT_DEFAULTS[key])
-        for name,(source,variable) in requested.items():
+        for name,source in sources.items():
             # Aspect wraps at 360 deg, so interpolating it creates nonsense (359 and 1 -> 180): never interpolate.
             method=Resampling.nearest if name=='aspect' else getattr(Resampling,args.resampling)
-            if source is None:
-                arr=np.full(mask.shape,variable,dtype=np.float32); unit=UNIT_DEFAULTS.get(name,'1')
+            if name in constants:
+                arr=np.full(mask.shape,source,dtype=np.float32); unit='1'
             else:
-                arr,unit=resample_source(source,variable,mask.shape,transform,crs,method,args.time_index)
+                arr,unit=resample_to(source,mask.shape,transform,crs,method)
             arr[~mask]=NODATA_F
             valid=mask & (arr!=NODATA_F)
             if not valid.any():
@@ -643,7 +648,7 @@ def main():
                 if not args.fill_gaps:
                     raise ValueError(f'{wb}: {name} has {gaps} nodata cell(s) inside the catchment; supply full coverage or use --fill-gaps')
                 # Unfilled cells keep the nodata sentinel (never 0), so they can be detected below.
-                filled=fillnodata(np.where(valid,arr,NODATA_F).astype(np.float32),mask=valid.astype('uint8'),max_search_distance=FILL_MAX_DISTANCE_PX)
+                filled=fillnodata(arr,mask=valid.astype('uint8'),max_search_distance=FILL_MAX_DISTANCE_PX)
                 arr=np.where(mask,filled,NODATA_F).astype(np.float32)
                 if np.any(mask & (arr==NODATA_F)) or not np.all(np.isfinite(arr[mask])):
                     raise ValueError(f'{wb}: {name} gaps could not be filled (further than {FILL_MAX_DISTANCE_PX} cells from valid data)')
@@ -658,20 +663,21 @@ def main():
                 if np.any(bad):
                     raise ValueError(f'{wb}: {name} has {int(bad.sum())} value(s) outside {lo:g}..{hi:g} (range seen {float(arr[mask].min()):g}..{float(arr[mask].max()):g}); check units/scale factor')
             write_grid(dest/f'{name}.nc',name,arr,xs,ys,crs,UNIT_DEFAULTS.get(name,unit),
-                       note='PLACEHOLDER constant, not real data' if source is None else None)
+                       note='PLACEHOLDER constant, not real data' if name in constants else None)
         centroid=geom.centroid; lon,lat=trans.transform(centroid.x,centroid.y)
         # Do not adjust working model parameters or forcing-control settings.
-        (dest/'param.dat').write_text(rewrite_param(templates['param.dat'],args.irad))
+        (dest/'param.dat').write_text(param_text)
         (dest/'inputcontrol.dat').write_text(templates['inputcontrol.dat'])
-        rewrite_control(templates['control.dat'],dest/'control.dat',dest,out_dir,root,
-                        start=args.start,end=args.end,dt_hours=args.dt,utc_offset=args.utc_offset)
-        steps=count_steps(lines_of(dest/'control.dat'))
+        control_text=rewrite_control(templates['control.dat'],dest,out_dir,root,
+                                     start=args.start,end=args.end,dt_hours=args.dt,utc_offset=args.utc_offset)
+        (dest/'control.dat').write_text(control_text)
+        steps=count_steps(control_text.splitlines())
         if steps:
-            gb=int(mask.sum())*NUM_UEB_OUTPUTS*steps*BYTES_PER_OUTPUT_VALUE/1e9
-            print(f'{wb}: estimated UEB output buffers ~{gb:.2f} GB ({int(mask.sum())} cells x {steps} steps; see README)',file=sys.stderr)
-        (dest/'siteinitial.dat').write_text(rewrite_site(templates['siteinitial.dat'],dest,root,requested,(lon,lat),args.coordinate_mode))
+            gb=n_active*NUM_UEB_OUTPUTS*steps*BYTES_PER_OUTPUT_VALUE/1e9
+            print(f'{wb}: estimated UEB output buffers ~{gb:.2f} GB ({n_active} cells x {steps} steps; see README)',file=sys.stderr)
+        (dest/'siteinitial.dat').write_text(rewrite_site(templates['siteinitial.dat'],dest,root,sources,(lon,lat),args.coordinate_mode))
         (dest/'outputcontrol.dat').write_text(rewrite_outputcontrol(templates['outputcontrol.dat'],out_dir,root,args.output_vars))
-        print(f'{wb}: {width} x {height}, active={int(mask.sum())}; resolution={res:g} m; files in {dest}')
+        print(f'{wb}: {width} x {height}, active={n_active}; resolution={res:g} m; files in {dest}')
     print('Complete. Next: add Tmin/Tmax to the forcing file (add_daily_temperature.py) and write the realization (generate_realization.py), or use ueb_ngen_prep.py for all steps.')
 
 if __name__=='__main__':
