@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Write an ngen realization file that runs UEB on the catchments built by build_ueb_config_grids.py.
 
-The realization has one explicit ``bmi_c++`` UEB entry per catchment. A single global entry with
-``{{id}}`` in ``init_config`` is not used because ngen does not expand ``{{id}}`` for a global
-single-module formulation (it only does so inside a global ``bmi_multi``).
+By default the realization has one explicit ``bmi_c++`` UEB entry per catchment. With ``--global``
+it has instead a single global ``bmi_multi`` entry whose one UEB module has
+``config/cat_config/ueb/{{id}}/control.dat`` as ``init_config``. ngen does not expand ``{{id}}``
+for a global single-module formulation; it does so only inside a ``bmi_multi``. A global
+realization is shorter and is what ``ngen_bmi.Project`` finds UEB in; both give the same results.
 
 Start and end times are read from each catchment's ``control.dat`` (UEB takes its timing from
 there), so the realization cannot disagree with the UEB files. The script also checks what ngen
@@ -86,20 +88,53 @@ def module_block(cat_id, ueb_lib, ueb_dir, forcing, output_variables):
     }
 
 
+def global_block(ueb_lib, ueb_dir, forcing, output_variables):
+    """Return one global entry that runs UEB on every catchment.
+
+    The UEB module sits inside a ``bmi_multi`` because ngen expands ``{{id}}`` in ``init_config``
+    only for nested modules. The outer formulation needs ``model_type_name`` and
+    ``main_output_variable`` (ngen reads both with ``.at()``), and it repeats ``output_variables``
+    so the CSV columns match the per-catchment realization.
+    """
+    block = module_block('{{id}}', ueb_lib, ueb_dir, forcing, output_variables)
+    inner = block['formulations'][0]
+    block['formulations'] = [{
+        'name': 'bmi_multi',
+        'params': {
+            'model_type_name': 'bmi_multi',
+            'main_output_variable': inner['params']['main_output_variable'],
+            'init_config': '',
+            'uses_forcing_file': False,
+            'allow_exceed_end_time': True,
+            'output_variables': list(output_variables),
+            'modules': [inner],
+        },
+    }]
+    return block
+
+
 def build_realization(ids, times, ueb_lib, ueb_dir, forcing, output_root, dt_seconds,
-                      output_variables):
-    """Return the realization dict for the given catchment ids."""
+                      output_variables, use_global=False):
+    """Return the realization dict for the given catchment ids.
+
+    With ``use_global`` the realization has a single ``global`` entry instead of one entry per
+    catchment, and ngen runs it on whatever catchments it is given on the command line.
+    """
     start, end = times
-    return {
+    real = {
         'time': {
             'start_time': start.strftime('%Y-%m-%d %H:%M:%S'),
             'end_time': end.strftime('%Y-%m-%d %H:%M:%S'),
             'output_interval': dt_seconds,
         },
         'output_root': str(output_root),
-        'catchments': {i: module_block(i, ueb_lib, ueb_dir, forcing, output_variables)
-                       for i in ids},
     }
+    if use_global:
+        real['global'] = global_block(ueb_lib, ueb_dir, forcing, output_variables)
+    else:
+        real['catchments'] = {i: module_block(i, ueb_lib, ueb_dir, forcing, output_variables)
+                              for i in ids}
+    return real
 
 
 def check_forcing(forcing, ids, times):
@@ -140,7 +175,7 @@ def nexus_ids(gpkg, ids, layer='divides'):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--ueb-lib', required=True,
-                    help='libbmiuebcxx.so as ngen will see it (built against the same Boost as ngen)')
+                    help='libbmiuebcxx.so as ngen will see it (see scripts/build_for_ngen.sh)')
     ap.add_argument('--forcing', required=True,
                     help='forcing NetCDF with Tmin/Tmax (see add_daily_temperature.py)')
     ap.add_argument('--ueb-dir', default='config/cat_config/ueb',
@@ -154,6 +189,9 @@ def parse_args(argv=None):
                     help='comma separated UEB outputs written to the ngen CSV')
     ap.add_argument('--no-check-forcing', action='store_true',
                     help='skip opening the forcing file')
+    ap.add_argument('--global', dest='use_global', action='store_true',
+                    help='write one global bmi_multi entry with {{id}} in init_config instead of '
+                         'one entry per catchment (the checks still cover every catchment)')
     return ap.parse_args(argv)
 
 
@@ -192,9 +230,11 @@ def main(argv=None):
 
     real = build_realization(ids, times, args.ueb_lib, f'./{Path(args.ueb_dir)}', args.forcing,
                              args.output_root, dt_seconds,
-                             [v.strip() for v in args.output_variables.split(',')])
+                             [v.strip() for v in args.output_variables.split(',')],
+                             use_global=args.use_global)
     Path(args.output).write_text(json.dumps(real, indent=2) + '\n')
-    print(f'Wrote {args.output}: {len(ids)} catchments, {times[0]} .. {times[1]}, '
+    kind = 'global entry for' if args.use_global else 'entries for'
+    print(f'Wrote {args.output}: {kind} {len(ids)} catchments, {times[0]} .. {times[1]}, '
           f'step {dt_seconds} s')
     for w in warnings:
         print('WARNING:', w)

@@ -54,17 +54,15 @@ target_link_libraries(run_bmiuebcxx -lnetcdf)
 
 target_link_libraries(run_bmiuebcxx Boost::serialization)
 
-set_target_properties(bmiuebcxx PROPERTIES 
-       PUBLIC_HEADER bmi/ControlFile.hxx 
-       PUBLIC_HEADER bmi/Watershed.hxx 
-       PUBLIC_HEADER bmi/Parameters.hxx 
-       PUBLIC_HEADER bmi/SiteVariables.hxx 
-       PUBLIC_HEADER bmi/ForcingVariables.hxx 
-       PUBLIC_HEADER bmi/OutControl.hxx 
-       PUBLIC_HEADER ueb/uebpgdecls.h 
-       PUBLIC_HEADER bmi/bmi_ueb.hxx
-       PUBLIC_HEADER utilities/Logger.hpp
-)
+# PUBLIC_HEADER takes one list: repeating the keyword keeps only the last value. The headers
+# include each other by bare name, so they are all installed flat into include/ (pymt_ueb and
+# other C++ callers build against that folder).
+set(bmi_ueb_public_headers
+    bmi/bmi_ueb.hxx bmi/vecbuf.hpp
+    bmi/ControlFile.hxx bmi/Watershed.hxx bmi/Parameters.hxx
+    bmi/SiteVariables.hxx bmi/ForcingVariables.hxx bmi/OutControl.hxx
+    ueb/uebpgdecls.h utilities/Logger.hpp)
+set_target_properties(bmiuebcxx PROPERTIES PUBLIC_HEADER "${bmi_ueb_public_headers}")
 
 # --- EWTS (installed from nwm-ewts) ---
 option(USE_EWTS "Link against the ewts library (nwm-ewts)" OFF)
@@ -99,12 +97,13 @@ install(
   PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
-#install(
-#  FILES bmi/ControlFile.hxx bmi/Watershed.hxx bmi/Parameters.hxx 
-#        bmi/SiteVariables.hxx bmi/ForcingVariables.hxx 
-#	bmi/OutControl.hxx ueb/uebpgdecls.h bmi/bmi_ueb.hxx
-#	DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-#)
+# bmi_ueb.hxx includes <bmi.hxx>; install it alongside so include/ is self-contained.
+foreach(bmicxx_dir ${BMICXX_INCLUDE_DIRS})
+  if(EXISTS "${bmicxx_dir}/bmi.hxx")
+    install(FILES "${bmicxx_dir}/bmi.hxx" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    break()
+  endif()
+endforeach()
 
 install(
   FILES ${CMAKE_BINARY_DIR}/uebcxx.pc

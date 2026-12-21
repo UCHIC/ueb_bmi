@@ -77,3 +77,11 @@ def test_stops_at_first_failure(monkeypatch):
     with pytest.raises(SystemExit, match='later steps were not run'):
         prep.main(BASE)
     assert calls == ['build_ueb_config_grids.py', 'add_daily_temperature.py']
+
+
+def test_global_only_passed_to_realization():
+    c = cmds('--global')
+    assert '--global' in c['3/3 write realization']
+    assert '--global' not in c['1/3 build UEB files']
+    assert '--global' not in c['2/3 add daily Tmin/Tmax']
+    assert '--global' not in cmds()['3/3 write realization']

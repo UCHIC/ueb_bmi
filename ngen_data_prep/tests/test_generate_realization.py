@@ -143,3 +143,43 @@ def test_nexus_ids_from_gpkg(tmp_path, capsys):
     run(tmp_path, '--no-check-forcing', '--gpkg', str(tmp_path / 'c.gpkg'))
     out = capsys.readouterr().out
     assert '"cat-1,cat-2"' in out and '"nex-1"' in out and 'nex-3' not in out
+
+
+def test_global_bmi_multi_with_id_template(tmp_path):
+    make_ueb(tmp_path, ['cat-1', 'cat-2'])
+    real = run(tmp_path, '--no-check-forcing', '--global')
+    assert 'catchments' not in real
+    glob = real['global']
+    assert glob['forcing']['provider'] == 'NetCDF'
+    (outer,) = glob['formulations']
+    assert outer['name'] == 'bmi_multi'
+    p = outer['params']
+    # ngen reads these two with .at(), so a global bmi_multi without them fails to load
+    assert p['model_type_name'] == 'bmi_multi' and p['main_output_variable'] == 'SWIT'
+    assert p['output_variables'] == ['SWIT', 'SWE_kg_m2']
+    (inner,) = p['modules']
+    assert inner['name'] == 'bmi_c++'
+    ip = inner['params']
+    assert ip['model_type_name'] == 'UEB'
+    assert ip['init_config'].endswith('/config/cat_config/ueb/{{id}}/control.dat')
+    assert ip['output_variables'] == p['output_variables']
+    assert set(ip['variables_names_map']) == set(gr.VARIABLES_NAMES_MAP)
+
+
+def test_global_matches_per_catchment_module(tmp_path):
+    make_ueb(tmp_path, ['cat-1'])
+    per = run(tmp_path, '--no-check-forcing')
+    glob = run(tmp_path, '--no-check-forcing', '--global')
+    one = per['catchments']['cat-1']
+    inner = glob['global']['formulations'][0]['params']['modules'][0]
+    assert inner['params']['init_config'].replace('{{id}}', 'cat-1') == \
+        one['formulations'][0]['params']['init_config']
+    assert {k: v for k, v in inner['params'].items() if k != 'init_config'} == \
+        {k: v for k, v in one['formulations'][0]['params'].items() if k != 'init_config'}
+    assert glob['global']['forcing'] == one['forcing'] and glob['time'] == per['time']
+
+
+def test_global_still_checks_ids(tmp_path):
+    make_ueb(tmp_path, ['cat-1'])
+    with pytest.raises(SystemExit, match='No control.dat'):
+        run(tmp_path, '--no-check-forcing', '--global', '--ids', 'cat-9')

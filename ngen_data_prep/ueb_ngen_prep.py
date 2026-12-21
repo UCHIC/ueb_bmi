@@ -32,7 +32,7 @@ def parse_args(argv=None):
     ap.add_argument('--layer', help="GeoPackage layer (default 'divides')")
     ap.add_argument('--forcing', type=Path, required=True, help='ngen forcing NetCDF')
     ap.add_argument('--ueb-lib', required=True,
-                    help='libbmiuebcxx.so as ngen will see it (same Boost as ngen)')
+                    help='libbmiuebcxx.so as ngen will see it (see scripts/build_for_ngen.sh)')
     ap.add_argument('--start', required=True, help='model start, YYYY-MM-DD[THH]')
     ap.add_argument('--end', required=True, help='model end, YYYY-MM-DD[THH]')
     ap.add_argument('--dt', default='1', help='time step in hours (default 1)')
@@ -48,6 +48,9 @@ def parse_args(argv=None):
     ap.add_argument('--skip-tminmax', action='store_true',
                     help='the forcing file already has TMIN_2maboveground/TMAX_2maboveground')
     ap.add_argument('--realization-output', default='realization_ueb.json')
+    ap.add_argument('--global', dest='use_global', action='store_true',
+                    help='write a single global bmi_multi realization entry (see '
+                         'generate_realization.py --global)')
     ap.add_argument('--overwrite', action='store_true', help='replace existing outputs')
     return ap.parse_known_args(argv)
 
@@ -86,6 +89,8 @@ def build_commands(args, extra):
         step3 += ['--layer', args.layer]
     if args.ids:
         step3 += ['--ids', args.ids]
+    if args.use_global:
+        step3.append('--global')
     cmds.append(('3/3 write realization', step3))
     return cmds
 

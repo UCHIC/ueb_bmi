@@ -19,9 +19,10 @@ UEB be coupled with other ngen formulations (e.g. CFE, PET, SLoTH) in a multi-mo
 - [`bmi-cxx`](https://github.com/csdms/bmi-cxx) — the abstract `bmi::Bmi` interface header this
   project implements. Normally a sibling directory inside a full ngen checkout (`ngen/extern/bmi-cxx`);
   when building standalone, point CMake at a checkout of it explicitly (see Installation below).
-- Optional: [EWTS](https://github.com/NOAA-OWP) (NWM's internal logging library, no public source)
-  — enabled by default (`USE_EWTS=ON`); when unavailable, configure with `-DUSE_EWTS=OFF` to build
-  against a stdout fallback logger instead (see `src/utilities/Logger.hpp`)
+- Optional: EWTS (NWM's Error, Warning and Trapping System logging library,
+  [NGWPC/nwm-ewts-archive](https://github.com/NGWPC/nwm-ewts-archive)). It is off by default
+  (`USE_EWTS=OFF`), which builds against a stdout fallback logger (see `src/utilities/Logger.hpp`).
+  `scripts/build_for_ngen.sh` builds EWTS and turns it on.
 
 ## Installation
 
@@ -47,6 +48,60 @@ This produces `cmake_build/src/libbmiuebcxx.so` (the BMI shared library ngen loa
 `cmake_build/src/run_bmiuebcxx` (a standalone executable for running/debugging UEB outside of
 ngen). See `build.bash` for further example invocations, including pointing CMake at non-standard
 dependency install locations (`LIBCURL_LIB_DIR`, `HDF_LIB_DIR`, `NETCDF_C_LIB_DIR`, etc.).
+
+### Installing UEB for an existing ngen (no root)
+
+UEB is not part of ngen itself: ngen loads `libbmiuebcxx.so` at run time from the path in the
+realization's `library_file`. So you can build UEB yourself next to an ngen that someone else
+installed, for example on a JupyterHub server where an administrator installed ngen and you only
+have your home folder. `scripts/build_for_ngen.sh` does this without root. It builds EWTS and
+UEB into a prefix (default `~/.local/ueb`) and gives the library an RPATH, so ngen finds Boost,
+EWTS and MPI without `LD_LIBRARY_PATH`.
+
+Prerequisites, normally installed by an administrator (the script names any that are missing):
+
+- C and C++17 compilers, CMake >= 3.20, make, git, curl and Python 3 (EWTS's CMake needs it);
+- NetCDF-C library and headers (`nc-config` on `PATH`, or set `NETCDF_C_LIB_DIR` and
+  `NETCDF_C_INCLUDE_DIR`);
+- MPI with `mpicxx` and headers (the EWTS ngen bridge links MPI);
+- gfortran (EWTS's CMake project enables Fortran, even though only its C++ parts are built);
+- Boost >= 1.79.0 with the **compiled** `serialization` library. If the server has none, pass
+  `--with-boost` to build it into the prefix (a few minutes). This Boost does not have to be the
+  one ngen was built with: ngen uses Boost headers only, and UEB finds its own Boost through its
+  RPATH.
+
+```bash
+git clone -b ueb-bmi-data-prep https://github.com/UCHIC/ueb_bmi.git
+ueb_bmi/scripts/build_for_ngen.sh BOOST_ROOT=/path/to/boost    # or: --with-boost
+```
+
+At the end the script prints the library path to pass as `--ueb-lib` to the data preparation
+(see [Preparing data for ngen](#preparing-data-for-ngen)), and checks with `ldd` that every
+library it needs is found. Run `scripts/build_for_ngen.sh --help` for all settings: another
+prefix, an existing EWTS install (`EWTS_DIR`), or local EWTS and `bmi-cxx` checkouts instead of
+downloading them (`EWTS_SRC`, `BMICXX_INCLUDE_DIRS`). The build folder (`<prefix>/build`, with
+the EWTS clone and any Boost sources) can be deleted afterwards.
+
+The full flow on a JupyterHub server is then:
+
+1. build UEB with the script above;
+2. make a Python environment for the data preparation (see [`ngen_data_prep/README.md`](ngen_data_prep/README.md#install));
+3. run `ueb_ngen_prep.py` in the ngen run folder with `--ueb-lib ~/.local/ueb/lib/libbmiuebcxx.so`;
+4. run the `ngen` command it prints, with the administrator's `ngen`.
+
+Notes:
+
+- **MPI.** UEB is linked to the MPI the script found (it prints which one). If your ngen was built
+  with MPI, it should be the same MPI implementation; two different ones in one process can crash.
+  A non-MPI ngen is fine.
+- **Where UEB's log messages go.** The EWTS ngen bridge is self-contained, so it also works with
+  an ngen built without EWTS. If ngen has its own EWTS, UEB still uses the copy built here, as a
+  separate logger. It writes log files to `$NGEN_RESULTS_DIR/logs` when
+  `NGEN_RESULTS_DIR` is set, and then reads levels from the first `ngen_logging.json` found in that
+  folder or a parent folder. Otherwise it writes to `$EWTS_LOG_DIR`, and if that is not set either,
+  to `~/run_logs`. `EWTS_LOG_LEVEL` (for example `WARNING`) sets the level.
+- **Headers.** The headers, together with `bmi.hxx`, are installed to `<prefix>/include`, so other
+  C++ code and the `pymt_ueb` Python wrapper can build against the installed library.
 
 ## Configuration
 

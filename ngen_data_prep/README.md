@@ -110,23 +110,37 @@ python <repo>/ngen_data_prep/generate_realization.py \
     --gpkg config/catchments.gpkg --output realization_ueb.json
 ```
 
-Run it from the ngen run directory. It writes a realization with one explicit UEB `bmi_c++` entry
-per catchment found under `config/cat_config/ueb/` (or `--ids`), with the `variables_names_map`
-for all ten UEB inputs (Tmin/Tmax point at the variables from `add_daily_temperature.py`).
+Run it from the ngen run directory. By default it writes a realization with one explicit UEB
+`bmi_c++` entry per catchment found under `config/cat_config/ueb/` (or `--ids`), with the
+`variables_names_map` for all ten UEB inputs (Tmin/Tmax point at the variables from
+`add_daily_temperature.py`).
+
+With `--global` (also accepted by `ueb_ngen_prep.py`) it writes instead a single `global` entry: a
+`bmi_multi` formulation whose one UEB module has
+`init_config: ./config/cat_config/ueb/{{id}}/control.dat`. ngen replaces `{{id}}` with each
+catchment's id, so the file does not grow with the number of catchments, and `ngen_bmi.Project`
+finds UEB in it (it looks in `global` only). The outer formulation repeats `model_type_name`,
+`main_output_variable` and `output_variables`, so the output CSVs have the same columns as with
+per-catchment entries. ngen then runs UEB on every catchment it is given, so each one needs its
+`config/cat_config/ueb/<id>/` folder; the checks below still cover the catchments found or given
+with `--ids`.
 
 - Start, end and step come from the catchments' `control.dat`, so the realization cannot disagree
   with the UEB files. It stops if catchments differ.
-- It does **not** use a global entry with `{{id}}`: ngen does not expand `{{id}}` in the
-  `init_config` of a global single-module formulation (it does inside a global `bmi_multi`).
+- The global entry is a `bmi_multi` rather than a plain `bmi_c++` because ngen expands `{{id}}`
+  in `init_config` only for modules nested in a `bmi_multi`, not for a global single-module
+  formulation.
 - It checks the forcing file (Tmin/Tmax variables, the catchment ids, date coverage) and that
   `outputs/ngen/<id>/` exists, prints warnings, and prints the `ngen` command. With `--gpkg` it
   includes the nexuses the catchments drain to; a subset run without them stops with "Can not
   release water from an empty nexus".
 - The output covers UEB only (`SWIT` main output, plus `SWE_kg_m2`). To chain PET/CFE, copy the
   generated module block into your multi-module realization.
-- The library must be built against the same Boost as the ngen binary (a mismatch fails at load
-  with `libboost_serialization.so.x not found`). Tested: 3 catchments, two months, with no
-  temperature-range warnings.
+- ngen must be able to load the library without `LD_LIBRARY_PATH`; otherwise it fails at load
+  with, for example, `libboost_serialization.so.x not found`. `scripts/build_for_ngen.sh` gives the
+  library an RPATH to its Boost, EWTS and MPI, so that Boost does not have to be ngen's (see
+  "Installing UEB for an existing ngen" in the top-level README). Tested: 3 catchments, two months,
+  with no temperature-range warnings.
 
 ### Static grids
 
@@ -248,20 +262,17 @@ segfaults, rather than reporting an error, when a grid file named in `siteinitia
 
 ## Checking a change in ngen (manual recipe)
 
-There is no automated ngen test (it needs an ngen build, a Boost-matched UEB library and a real
+There is no automated ngen test (it needs an ngen build, a UEB library that loads in it and a real
 hydrofabric, which is too much to maintain). When you change the tool, `src/bmi` or the realization
 generator, repeat this check on a few catchments. It takes a few minutes.
 
-1. **Build the UEB library where ngen runs**, against the same Boost as the ngen binary (a mismatch
-   fails at load with `libboost_serialization.so.x not found`). In the ngen devcontainer this looked
-   like the following, using a scratch directory outside the ngen checkout:
+1. **Build the UEB library where ngen runs** with `scripts/build_for_ngen.sh` (see "Installing UEB
+   for an existing ngen" in the top-level README). In the ngen devcontainer, reusing its Boost and
+   its EWTS and bmi-cxx checkouts:
 
    ```bash
-   cmake -S <repo> -B /tmp/uebbuild -DCMAKE_BUILD_TYPE=Release -DBOOST_ROOT=/opt/boost-built \
-       -Dewts_DIR=/opt/ewts/lib/cmake/ewts -DBMICXX_INCLUDE_DIRS=<ngen>/extern/bmi-cxx \
-       -DNETCDF_C_LIB_DIR=/usr/lib/$(gcc -dumpmachine) -DNETCDF_C_INCLUDE_DIR=/usr/include \
-       -DCMAKE_POLICY_DEFAULT_CMP0057=NEW
-   make -C /tmp/uebbuild -j4 bmiuebcxx          # -> /tmp/uebbuild/src/libbmiuebcxx.so
+   <repo>/scripts/build_for_ngen.sh BOOST_ROOT=/opt/boost-built EWTS_SRC=<ngen>/extern/ewts \
+       BMICXX_INCLUDE_DIRS=<ngen>/extern/bmi-cxx      # -> ~/.local/ueb/lib/libbmiuebcxx.so
    ```
 
 2. **Make a run directory** (a copy, not the ngen checkout) holding the hydrofabric GeoPackage, the
@@ -270,7 +281,7 @@ generator, repeat this check on a few catchments. It takes a few minutes.
    ```bash
    python <repo>/ngen_data_prep/ueb_ngen_prep.py --gpkg config.gpkg --forcing forcings/forcings.nc \
        --dem dem.tif --synthetic --start 2010-12-01 --end 2011-01-31T23 \
-       --ueb-lib /tmp/uebbuild/src/libbmiuebcxx.so --ids cat-2861379,cat-2861380,cat-2861387
+       --ueb-lib ~/.local/ueb/lib/libbmiuebcxx.so --ids cat-2861379,cat-2861380,cat-2861387
    ```
 
    The forcing must cover the dates, and the realization's dates come from `control.dat`. The tool
@@ -299,6 +310,11 @@ generator, repeat this check on a few catchments. It takes a few minutes.
 
    With `--synthetic` the cells in a catchment differ only through the DEM slope/aspect, so use real
    rasters if you need meaningful spatial results.
+
+5. **Optionally, check `--global`**: write a second realization with
+   `generate_realization.py ... --global --output realization_ueb_global.json`. Copy the first
+   run's `outputs/ngen/*.csv` aside, run ngen with the new realization, and compare the CSVs with
+   pandas. They should have the same columns and values.
 
 In the ngen container this was run with the ngen repo untouched: build and run under `/tmp`, and the
 data copied there.

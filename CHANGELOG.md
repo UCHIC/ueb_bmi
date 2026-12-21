@@ -5,6 +5,14 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 
 ### Added
 
+- `scripts/build_for_ngen.sh`: builds UEB for an existing ngen without root (e.g. a JupyterHub
+  server where ngen was installed by an administrator). It builds EWTS and UEB, with `USE_EWTS=ON`,
+  into a user prefix (default `~/.local/ueb`); with `--with-boost` it also builds Boost. The library
+  gets an RPATH to its Boost, EWTS and MPI, and the script checks with `ldd` that it loads without
+  `LD_LIBRARY_PATH`. See "Installing UEB for an existing ngen (no root)" in the README.
+- `generate_realization.py --global` (also on `ueb_ngen_prep.py`): writes a single global
+  `bmi_multi` entry with `config/cat_config/ueb/{{id}}/control.dat` as the UEB module's
+  `init_config`, instead of one entry per catchment.
 - `ngen_data_prep/`: tool that prepares everything UEB needs to run in ngen from a hydrofabric
   GeoPackage (or GeoJSON). `ueb_ngen_prep.py` runs three steps: `build_ueb_config_grids.py` (per-catchment
   UEB files and grids, slope/aspect from a DEM, flagged placeholder grids), `add_daily_temperature.py`
@@ -45,6 +53,9 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 
 ### Fixed
 
+- `cmake --install` now installs all UEB headers (and `bmi.hxx`) to `include/`; before, the
+  repeated `PUBLIC_HEADER` property kept only `Logger.hpp`.
+- README: EWTS is off by default (`USE_EWTS=OFF`), not on.
 - An initialization error and a related model-timing issue introduced while adding ngen-supplied
   time info.
 - When `irad` is 1, incoming shortwave radiation (`Qsi`) is now read through the forcing accessor.
