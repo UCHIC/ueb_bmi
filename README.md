@@ -170,6 +170,12 @@ As an ngen module, `libbmiuebcxx.so` is loaded via a `bmi_c++` formulation entry
 `library_file` at it — see `examples/bmi_test/run_test.bash` and its accompanying realization config
 for a full example (this requires a separately built `ngen` executable, not included in this repo).
 
+**Known issue (standalone BMI use only):** for forcing UEB reads from its own files (input type 0 or
+1 in `inputcontrol.dat`), `GetValuePtr` points at the previous timestep's slot
+(`src/bmi/bmi_ueb.cxx`). Calling `set_value` on such a variable before the first `update()` writes
+out of bounds and corrupts the heap (`malloc(): invalid next size`); after that the values you set
+are ignored. Forcing supplied by ngen (type 3, as written by `ngen_data_prep`) is not affected.
+
 ## Preparing data for ngen
 
 To run UEB in ngen you need per-catchment UEB files (`control.dat`, `param.dat`, `siteinitial.dat`,
