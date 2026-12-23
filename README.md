@@ -71,7 +71,7 @@ Prerequisites, normally installed by an administrator (the script names any that
   RPATH.
 
 ```bash
-git clone -b ueb-bmi-data-prep https://github.com/UCHIC/ueb_bmi.git
+git clone -b ngen-plugin https://github.com/UCHIC/ueb_bmi.git
 ueb_bmi/scripts/build_for_ngen.sh BOOST_ROOT=/path/to/boost    # or: --with-boost
 ```
 

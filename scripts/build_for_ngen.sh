@@ -23,7 +23,7 @@
 #   JOBS                 parallel build jobs                  (default: nproc)
 #
 # Example (JupyterHub, no root):
-#   git clone -b ueb-bmi-data-prep https://github.com/UCHIC/ueb_bmi.git
+#   git clone -b ngen-plugin https://github.com/UCHIC/ueb_bmi.git
 #   ueb_bmi/scripts/build_for_ngen.sh BOOST_ROOT=/opt/boost
 #   # or, with no usable Boost on the server:
 #   ueb_bmi/scripts/build_for_ngen.sh --with-boost
