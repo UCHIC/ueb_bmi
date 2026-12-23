@@ -4,8 +4,6 @@
 cmake_minimum_required(VERSION 3.0)
 
 set (UEB_VERSION 0.1)
-configure_file (${CMAKE_CURRENT_SOURCE_DIR}/uebcxx.pc.cmake
-                ${CMAKE_BINARY_DIR}/uebcxx.pc)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -fPIC")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -16,6 +14,19 @@ set(Boost_USE_STATIC_LIBS OFF)
 set(Boost_USE_MULTITHREADED ON)
 set(Boost_USE_STATIC_RUNTIME OFF)
 find_package(Boost 1.79.0 REQUIRED COMPONENTS serialization)
+
+# uebcxx.pc gives callers of the installed headers (e.g. pymt_ueb) every folder they need:
+# bmi_ueb.hxx includes <boost/serialization/access.hpp>, and pymt_ueb links boost_serialization.
+set(UEB_PC_CFLAGS "-I${CMAKE_INSTALL_PREFIX}/include")
+foreach(dir ${Boost_INCLUDE_DIRS})
+  string(APPEND UEB_PC_CFLAGS " -I${dir}")
+endforeach()
+set(UEB_PC_LIBS "-L${CMAKE_INSTALL_PREFIX}/lib -lbmiuebcxx")
+foreach(dir ${Boost_LIBRARY_DIRS})
+  string(APPEND UEB_PC_LIBS " -L${dir}")
+endforeach()
+configure_file (${CMAKE_CURRENT_SOURCE_DIR}/uebcxx.pc.cmake
+                ${CMAKE_BINARY_DIR}/uebcxx.pc)
 
 set(bmi_ueb_lib_SRCS "bmi/ControlFile.cxx" "bmi/Watershed.cxx"
 	             "bmi/Parameters.cxx"  "bmi/SiteVariables.cxx"

@@ -62,11 +62,13 @@ It runs three steps in order and stops at the first failure; the time range is g
 
 1. `build_ueb_config_grids.py` writes `config/cat_config/ueb/<id>/...` and creates `outputs/ngen/<id>/`.
 2. `add_daily_temperature.py` writes `forcings/forcings_tminmax.nc` (see Daily Tmin/Tmax).
-3. `generate_realization.py` writes `realization_ueb.json` and prints the `ngen` command (see Realization).
+3. `generate_realization.py` writes `realization_ueb.json` and the run file `ngen-run.json`, and prints
+   the `ngen` command (see Realization).
 
 Wrapper options: `--layer`, `--ids a,b`, `--dt` (hours, default 1), `--resolution` (m, default 250),
 `--day-utc-offset` (Tmin/Tmax day boundary, e.g. `-7`), `--skip-tminmax` (forcing already has
-Tmin/Tmax), `--tminmax-output`, `--realization-output`, `--overwrite`. Any other option, such as
+Tmin/Tmax), `--tminmax-output`, `--realization-output`, `--run-file` (default `ngen-run.json`),
+`--overwrite`. Any other option, such as
 `--fill-gaps`, `--irad` or `--resampling`, is passed to step 1. The three scripts also work on their
 own (for example to redo only Tmin/Tmax with a different day boundary); their sections below show
 the individual commands.
@@ -124,6 +126,11 @@ finds UEB in it (it looks in `global` only). The outer formulation repeats `mode
 per-catchment entries. ngen then runs UEB on every catchment it is given, so each one needs its
 `config/cat_config/ueb/<id>/` folder; the checks below still cover the catchments found or given
 with `--ids`.
+
+With `--run-file ngen-run.json` (`ueb_ngen_prep.py` always passes it) it also writes the run file
+that `ngen_bmi` reads (`Project.from_run`, `ngen-bmi plugin run`): the realization, the GeoPackage
+(`--gpkg` is then required) and the catchments with the nexuses they drain to: `"all"` when the
+realization covers every catchment of the GeoPackage, otherwise the list. Paths are written as given; `ngen_bmi` takes relative ones from the run file's folder.
 
 - Start, end and step come from the catchments' `control.dat`, so the realization cannot disagree
   with the UEB files. It stops if catchments differ.

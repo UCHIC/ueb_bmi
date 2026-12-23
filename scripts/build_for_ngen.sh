@@ -38,7 +38,9 @@ set -euo pipefail
 
 EWTS_REPO=${EWTS_REPO:-https://github.com/NGWPC/nwm-ewts-archive.git}
 EWTS_REF=${EWTS_REF:-f7c84cb50102de53eddf05628bca85d4d651c87c}  # ngen's extern/ewts pin
-BMICXX_REF=${BMICXX_REF:-v2.0.2}
+# ngen's extern/bmi-cxx pin: v2.0.2 plus a virtual destructor, which adds vtable slots, so a UEB
+# built against plain v2.0.2 gets ngen's BMI calls in the wrong methods.
+BMICXX_REF=${BMICXX_REF:-7c9a1d07bfb566027df337bbf83051da7fac4004}
 BOOST_VERSION=${BOOST_VERSION:-1.79.0}
 
 UEB_SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

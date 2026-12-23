@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "name": "ueb",
+  "description": "Utah Energy Balance snow model (UEB), run by ngen through its C++ BMI",
+  "bmi": {
+    "type": "bmi_c++",
+    "model_type_name": "UEB",
+    "aliases": ["bmi_c++_ueb"],
+    "library": "${prefix}/lib/libbmiuebcxx.so"
+  },
+  "build": {
+    "command": ["scripts/build_for_ngen.sh"],
+    "prefix": "~/.local/ueb",
+    "env": { "PREFIX": "${prefix}" }
+  },
+  "prepare": {
+    "python": "3.10",
+    "requirements": "ngen_data_prep/requirements.txt",
+    "command": ["${python}", "${source}/ngen_data_prep/ueb_ngen_prep.py",
+                "--gpkg", "${gpkg}", "--forcing", "${forcing}",
+                "--ueb-lib", "${library}", "--start", "${start}", "--end", "${end}",
+                "--global", "--tminmax-output", "${out}/forcings_tminmax.nc",
+                ["--ids", "${ids}"]]
+  },
+  "parameters": {
+    "catalog": "ngen_plugin/parameters.json",
+    "config_format": { "name": "labeled_lines", "header_lines": 1 },
+    "config_file": { "line": 2 }
+  },
+  "wrapper": {
+    "import": "pymt_ueb:UEB",
+    "requirement": "pymt_ueb @ git+https://github.com/pkdash/BMI.git@v0.3.0#subdirectory=UEB/pymt_ueb",
+    "build_env": {
+      "UEB_ROOT": "${source}",
+      "UEB_INCLUDE_DIR": "${prefix}/include",
+      "UEB_LIB_DIR": "${prefix}/lib",
+      "UEB_RPATH": "${prefix}/lib",
+      "PKG_CONFIG_PATH": "${prefix}/lib/pkgconfig"
+    }
+  }
+}

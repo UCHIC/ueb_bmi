@@ -1,0 +1,202 @@
+{
+  "model": "ueb",
+  "description": "UEB parameters in param.dat (the file named on line 2 of each catchment's control.dat). UEB reads the values by position, so every key must be present and in this order; none can be set through BMI.",
+  "parameters": {
+    "irad": {
+      "units": "1",
+      "config_key": "irad",
+      "set_value": "none",
+      "note": "Radiation control flag (0=from ta, 1= input qsi, 2= input qsi,qli 3= input qnet) (template value 1)"
+    },
+    "ireadalb": {
+      "units": "1",
+      "config_key": "ireadalb",
+      "set_value": "none",
+      "note": "Albedo reading control flag (0=albedo is computed internally, 1 albedo is read) (template value 0)"
+    },
+    "tr": {
+      "units": "degC",
+      "config_key": "tr",
+      "set_value": "none",
+      "note": "Temperature above which all is rain (3 C) (template value 3)"
+    },
+    "ts": {
+      "units": "degC",
+      "config_key": "ts",
+      "set_value": "none",
+      "note": "Temperature below which all is snow (-1 C) (template value -1)"
+    },
+    "ems": {
+      "units": "1",
+      "config_key": "ems",
+      "set_value": "none",
+      "note": "Emissivity of snow (nominally 0.99) (template value 0.98)"
+    },
+    "cg": {
+      "units": "kJ kg-1 degC-1",
+      "config_key": "cg",
+      "set_value": "none",
+      "note": "Ground heat capacity (nominally 2.09 KJ/kg/C) (template value 2.09)"
+    },
+    "z": {
+      "units": "m",
+      "config_key": "z",
+      "set_value": "none",
+      "note": "Nominal meas. heights for air temp. and humidity (2m) (template value 2)"
+    },
+    "zo": {
+      "units": "m",
+      "config_key": "zo",
+      "set_value": "none",
+      "note": "Surface aerodynamic roughness (m) (template value 0.010)"
+    },
+    "rho": {
+      "units": "kg m-3",
+      "config_key": "rho",
+      "set_value": "none",
+      "note": "Snow Density (Nominally 450 kg/m^3) (template value 337)"
+    },
+    "rhog": {
+      "units": "kg m-3",
+      "config_key": "rhog",
+      "set_value": "none",
+      "note": "Soil Density (nominally 1700 kg/m^3) (template value 1700)"
+    },
+    "lc": {
+      "units": "1",
+      "config_key": "lc",
+      "set_value": "none",
+      "note": "Liquid holding capacity of snow (0.05) (template value 0.05)"
+    },
+    "ks": {
+      "units": "m hr-1",
+      "config_key": "ks",
+      "set_value": "none",
+      "note": "Snow Saturated hydraulic conductivity (20 m/hr) (template value 20)"
+    },
+    "de": {
+      "units": "m",
+      "config_key": "de",
+      "set_value": "none",
+      "note": "Thermally active depth of soil (0.1 m) (template value 0.1)"
+    },
+    "avo": {
+      "units": "1",
+      "config_key": "avo",
+      "set_value": "none",
+      "note": "Visual new snow albedo (0.95) (template value 0.85)"
+    },
+    "anir0": {
+      "units": "1",
+      "config_key": "anir0",
+      "set_value": "none",
+      "note": "NIR new snow albedo (0.65) (template value 0.65)"
+    },
+    "lans": {
+      "units": "W m-1 K-1",
+      "config_key": "lans",
+      "set_value": "none",
+      "note": "The thermal conductivity of fresh (dry) snow (W/m-K) (template value 0.278)"
+    },
+    "lang": {
+      "units": "W m-1 K-1",
+      "config_key": "lang",
+      "set_value": "none",
+      "note": "the thermal conductivity of soil (W/m-K) (template value 1.11)"
+    },
+    "wlf": {
+      "config_key": "wlf",
+      "set_value": "none",
+      "note": "Low frequency fluctuation in deep snow/soil layer (template value 0.0654)"
+    },
+    "rd1": {
+      "units": "1",
+      "config_key": "rd1",
+      "set_value": "none",
+      "note": "Amplitude correction coefficient of heat conduction (1) (template value 1)"
+    },
+    "dnews": {
+      "units": "m",
+      "config_key": "dnews",
+      "set_value": "none",
+      "note": "The threshold depth of for new snow (0.001 m) (template value 0.001)"
+    },
+    "emc": {
+      "units": "1",
+      "config_key": "emc",
+      "set_value": "none",
+      "note": "Emissivity of canopy (template value 0.98)"
+    },
+    "alpha": {
+      "units": "1",
+      "config_key": "alpha",
+      "set_value": "none",
+      "note": "Scattering coefficient for solar radiation (template value 0.5)"
+    },
+    "alphal": {
+      "units": "1",
+      "config_key": "alphal",
+      "set_value": "none",
+      "note": "Scattering coefficient for long wave radiation (template value 0.0)"
+    },
+    "g": {
+      "units": "1",
+      "config_key": "g",
+      "set_value": "none",
+      "note": "leaf orientation with respect to zenith angle (template value 0.5)"
+    },
+    "uc": {
+      "units": "hr-1",
+      "config_key": "uc",
+      "set_value": "none",
+      "note": "Unloading rate coefficient (Per hour) (Hedstrom and Pomeroy, 1998) (template value 0.004626286)"
+    },
+    "as": {
+      "units": "1",
+      "config_key": "as",
+      "set_value": "none",
+      "note": "Fraction of extraterrestrial radiation on cloudy day, Shuttleworth (1993) (template value 0.25)"
+    },
+    "Bs": {
+      "units": "1",
+      "config_key": "Bs",
+      "set_value": "none",
+      "note": "(as+bs):Fraction of extraterrestrial radiation on clear day, Shuttleworth (template value 0.5)"
+    },
+    "lambda": {
+      "units": "1",
+      "config_key": "lambda",
+      "set_value": "none",
+      "note": "Ratio of direct atm radiation to diffuse, worked out from Dingman (template value 0.857143)"
+    },
+    "rimax": {
+      "units": "1",
+      "config_key": "rimax",
+      "set_value": "none",
+      "note": "Maximum value of Richardson number for stability correction (template value 0.16)"
+    },
+    "wcoeff": {
+      "config_key": "wcoeff",
+      "set_value": "none",
+      "note": "Wind decay coefficient for the forest (template value 0.5)"
+    },
+    "a": {
+      "units": "1",
+      "config_key": "a",
+      "set_value": "none",
+      "note": "A in Bristow-Campbell formula for atmospheric transmittance (template value 0.8)"
+    },
+    "c": {
+      "units": "1",
+      "config_key": "c",
+      "set_value": "none",
+      "note": "C in Bristow-Campbell formula for atmospheric transmittance (template value 2.4)"
+    },
+    "Zw": {
+      "units": "m",
+      "config_key": "Zw",
+      "set_value": "none",
+      "note": "Nominal meas. heights for windspeed (2m) (template value 2)"
+    }
+  }
+}

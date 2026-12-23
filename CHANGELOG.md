@@ -5,6 +5,13 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 
 ### Added
 
+- `ngen-plugin.json` and `ngen_plugin/parameters.json`: UEB as an ngen model plugin for
+  `ngen_bmi` (build, prepare, set the 33 `param.dat` parameters, run). See "Installing as an ngen
+  plugin" in the README.
+- `generate_realization.py --run-file` (passed by `ueb_ngen_prep.py`, default `ngen-run.json`):
+  writes the ngen run file read by `ngen_bmi`, with the realization, the GeoPackage, and the
+  catchments (`"all"` when they are every catchment of the GeoPackage, otherwise the list) with
+  the nexuses they drain to.
 - `scripts/build_for_ngen.sh`: builds UEB for an existing ngen without root (e.g. a JupyterHub
   server where ngen was installed by an administrator). It builds EWTS and UEB, with `USE_EWTS=ON`,
   into a user prefix (default `~/.local/ueb`); with `--with-boost` it also builds Boost. The library

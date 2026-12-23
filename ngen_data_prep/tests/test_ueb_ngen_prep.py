@@ -85,3 +85,11 @@ def test_global_only_passed_to_realization():
     assert '--global' not in c['1/3 build UEB files']
     assert '--global' not in c['2/3 add daily Tmin/Tmax']
     assert '--global' not in cmds()['3/3 write realization']
+
+
+def test_prep_passes_run_file():
+    step3 = cmds()['3/3 write realization']
+    assert flag(step3, '--run-file') == 'ngen-run.json'
+    step3 = cmds('--run-file', 'runs/r.json')['3/3 write realization']
+    assert flag(step3, '--run-file') == 'runs/r.json'
+    assert '--run-file' not in cmds()['1/3 build UEB files']

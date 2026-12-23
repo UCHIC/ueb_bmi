@@ -11,6 +11,12 @@ Start and end times are read from each catchment's ``control.dat`` (UEB takes it
 there), so the realization cannot disagree with the UEB files. The script also checks what ngen
 needs at run time and prints the matching ``ngen`` command. Nothing in ngen is modified.
 
+With ``--run-file`` it also writes an ngen run file (``ngen-run.json``, read by
+``ngen_bmi.Project.from_run`` and ``ngen-bmi plugin run``): the realization, the GeoPackage and
+the catchments (``"all"`` when they are every catchment of the GeoPackage, otherwise the
+list) with the nexuses they drain to. Paths are
+written as given; ``ngen_bmi`` takes relative ones from the run file's folder.
+
 Example (from the ngen run directory):
 
     python generate_realization.py --ueb-lib /path/to/libbmiuebcxx.so \
@@ -163,11 +169,15 @@ def check_forcing(forcing, ids, times):
     return problems
 
 
-def nexus_ids(gpkg, ids, layer='divides'):
-    """Return the nexus ids (toid) the given catchments drain to, sorted."""
+def read_divides(gpkg, layer='divides'):
+    """Return the divides table and the name of its catchment id column."""
     import geopandas as gpd
     gdf = gpd.read_file(gpkg, layer=layer)
-    col = 'divide_id' if 'divide_id' in gdf.columns else 'id'
+    return gdf, 'divide_id' if 'divide_id' in gdf.columns else 'id'
+
+
+def nexus_ids(gdf, col, ids):
+    """Return the nexus ids (toid) the given catchments drain to, sorted."""
     sub = gdf[gdf[col].isin(ids)]
     return sorted({str(t) for t in sub['toid'].dropna()})
 
@@ -192,11 +202,15 @@ def parse_args(argv=None):
     ap.add_argument('--global', dest='use_global', action='store_true',
                     help='write one global bmi_multi entry with {{id}} in init_config instead of '
                          'one entry per catchment (the checks still cover every catchment)')
+    ap.add_argument('--run-file',
+                    help='also write an ngen run file (ngen-run.json) here; needs --gpkg')
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.run_file and not args.gpkg:
+        sys.exit('--run-file needs --gpkg (the run file names the hydrofabric).')
     ueb_dir = Path(args.ueb_dir)
     found = discover_ids(ueb_dir)
     ids = [s.strip() for s in args.ids.split(',')] if args.ids else found
@@ -239,9 +253,21 @@ def main(argv=None):
     for w in warnings:
         print('WARNING:', w)
 
-    nex = ''
+    nex_list = []
     if args.gpkg:
-        nex = ','.join(nexus_ids(args.gpkg, ids, args.layer))
+        divides, col = read_divides(args.gpkg, args.layer)
+        nex_list = nexus_ids(divides, col, ids)
+    nex = ','.join(nex_list)
+    if args.run_file:
+        # "all" only when the realization covers every catchment of the GeoPackage: otherwise
+        # ngen would also run catchments that have no UEB files.
+        all_ids = {str(i) for i in divides[col].dropna()}
+        subset = args.ids is not None or set(ids) != all_ids
+        spec = {'schema_version': 1, 'realization': str(args.output),
+                'catchment_data': str(args.gpkg), 'nexus_data': str(args.gpkg),
+                'catchments': ids if subset else 'all', 'nexus': nex_list if subset else 'all'}
+        Path(args.run_file).write_text(json.dumps(spec, indent=2) + '\n')
+        print(f'Wrote {args.run_file} for ngen_bmi (Project.from_run / ngen-bmi plugin run)')
     gpkg = args.gpkg or '<catchments.gpkg>'
     print('\nRun from the ngen run directory (pass the nexuses these catchments drain to;'
           ' otherwise ngen stops with "Can not release water from an empty nexus"):')

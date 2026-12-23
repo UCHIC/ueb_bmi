@@ -5,7 +5,8 @@ Run from the ngen run directory. It runs, in order, and stops at the first failu
 
   1. build_ueb_config_grids.py   per-catchment UEB files and grids from the GeoPackage
   2. add_daily_temperature.py    copy of the forcing file with daily Tmin/Tmax added
-  3. generate_realization.py     ngen realization for the catchments built in step 1
+  3. generate_realization.py     ngen realization for the catchments built in step 1, and the
+                                 run file ngen-run.json for ngen_bmi
 
 The time range is given once and used by every step. Options this wrapper does not know
 (e.g. --resampling, --fill-gaps, --irad, --id-style) are passed on to step 1; run
@@ -51,6 +52,8 @@ def parse_args(argv=None):
     ap.add_argument('--global', dest='use_global', action='store_true',
                     help='write a single global bmi_multi realization entry (see '
                          'generate_realization.py --global)')
+    ap.add_argument('--run-file', default='ngen-run.json',
+                    help='ngen run file for ngen_bmi (default ngen-run.json)')
     ap.add_argument('--overwrite', action='store_true', help='replace existing outputs')
     return ap.parse_known_args(argv)
 
@@ -84,7 +87,7 @@ def build_commands(args, extra):
 
     step3 = [py, str(HERE / 'generate_realization.py'), '--ueb-lib', args.ueb_lib,
              '--forcing', str(forcing), '--gpkg', str(args.gpkg),
-             '--output', args.realization_output]
+             '--output', args.realization_output, '--run-file', args.run_file]
     if args.layer:
         step3 += ['--layer', args.layer]
     if args.ids:

@@ -183,3 +183,67 @@ def test_global_still_checks_ids(tmp_path):
     make_ueb(tmp_path, ['cat-1'])
     with pytest.raises(SystemExit, match='No control.dat'):
         run(tmp_path, '--no-check-forcing', '--global', '--ids', 'cat-9')
+
+
+def make_gpkg(path):
+    gdf = gpd.GeoDataFrame({'divide_id': ['cat-1', 'cat-2', 'cat-3'],
+                            'toid': ['nex-1', 'nex-1', 'nex-3']},
+                           geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1), box(2, 0, 3, 1)], crs=5070)
+    gdf.to_file(path, layer='divides', driver='GPKG')
+    return path
+
+
+def test_run_file_written_all(tmp_path):
+    make_ueb(tmp_path, ['cat-1', 'cat-2', 'cat-3'])            # every catchment of the gpkg
+    gpkg = make_gpkg(tmp_path / 'c.gpkg')
+    run(tmp_path, '--no-check-forcing', '--gpkg', str(gpkg),
+        '--run-file', str(tmp_path / 'ngen-run.json'))
+    spec = json.loads((tmp_path / 'ngen-run.json').read_text())
+    assert spec == {'schema_version': 1, 'realization': str(tmp_path / 'real.json'),
+                    'catchment_data': str(gpkg), 'nexus_data': str(gpkg),
+                    'catchments': 'all', 'nexus': 'all'}
+
+
+def test_run_file_written_subset(tmp_path, capsys):
+    make_ueb(tmp_path, ['cat-1', 'cat-2', 'cat-3'])
+    gpkg = make_gpkg(tmp_path / 'c.gpkg')
+    run(tmp_path, '--no-check-forcing', '--gpkg', str(gpkg), '--ids', 'cat-1,cat-2',
+        '--run-file', str(tmp_path / 'ngen-run.json'))
+    spec = json.loads((tmp_path / 'ngen-run.json').read_text())
+    assert spec['catchments'] == ['cat-1', 'cat-2'] and spec['nexus'] == ['nex-1']
+    out = capsys.readouterr().out
+    assert f'"{",".join(spec["catchments"])}"' in out and f'"{",".join(spec["nexus"])}"' in out
+
+
+def test_run_file_lists_catchments_when_folder_covers_part_of_gpkg(tmp_path):
+    """Without --ids the realization covers the catchments found under --ueb-dir; when those are
+    not all of the GeoPackage, "all" would make ngen run catchments that have no UEB files."""
+    make_ueb(tmp_path, ['cat-1', 'cat-2'])
+    gpkg = make_gpkg(tmp_path / 'c.gpkg')
+    run(tmp_path, '--no-check-forcing', '--gpkg', str(gpkg),
+        '--run-file', str(tmp_path / 'ngen-run.json'))
+    spec = json.loads((tmp_path / 'ngen-run.json').read_text())
+    assert spec['catchments'] == ['cat-1', 'cat-2'] and spec['nexus'] == ['nex-1']
+
+
+def test_run_file_paths_kept_as_given(tmp_path, monkeypatch):
+    make_ueb(tmp_path, ['cat-1'])
+    make_gpkg(tmp_path / 'c.gpkg')
+    monkeypatch.chdir(tmp_path)
+    gr.main(['--ueb-lib', 'lib.so', '--forcing', 'f.nc', '--no-check-forcing',
+             '--gpkg', 'c.gpkg', '--output', 'real.json', '--run-file', 'ngen-run.json'])
+    spec = json.loads((tmp_path / 'ngen-run.json').read_text())
+    assert spec['realization'] == 'real.json' and spec['catchment_data'] == 'c.gpkg'
+
+
+def test_run_file_needs_gpkg(tmp_path):
+    make_ueb(tmp_path, ['cat-1'])
+    with pytest.raises(SystemExit, match='--run-file needs --gpkg'):
+        run(tmp_path, '--no-check-forcing', '--run-file', str(tmp_path / 'ngen-run.json'))
+    assert not (tmp_path / 'ngen-run.json').exists()
+
+
+def test_no_run_file_by_default(tmp_path):
+    make_ueb(tmp_path, ['cat-1'])
+    run(tmp_path, '--no-check-forcing')
+    assert not (tmp_path / 'ngen-run.json').exists()

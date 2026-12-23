@@ -103,6 +103,45 @@ Notes:
 - **Headers.** The headers, together with `bmi.hxx`, are installed to `<prefix>/include`, so other
   C++ code and the `pymt_ueb` Python wrapper can build against the installed library.
 
+### Installing as an ngen plugin
+
+`ngen-plugin.json` at the root of this repo lets `ngen_bmi` (ngen's Python tools, in ngen's
+`tools/ngen-bmi`) build UEB, prepare its inputs, set its parameters and run it, without
+model-specific code in ngen. It registers the plugin in your home folder
+(`~/.local/share/ngen/plugins/ueb/`), so it works with an ngen an administrator installed. From
+Python, for example in a notebook:
+
+```python
+from ngen_bmi import Project, plugins
+
+plugins.install("~/ueb_bmi")              # runs scripts/build_for_ngen.sh (needs BOOST_ROOT)
+run = plugins.prepare("ueb", gpkg="gage.gpkg", forcing="forcings.nc",
+                      start="2010-12-01", end="2011-01-31T23", out="~/runs/gage",
+                      extra=["--resolution", "500"])
+p = Project.from_run(run)
+p.module("ueb").set(rho=300)              # written to copies of each catchment's param.dat
+result = p.run("~/runs/gage/rho300")
+```
+
+The terminal commands do the same: `ngen-bmi plugin install ~/ueb_bmi`,
+`ngen-bmi plugin prepare ueb --gpkg ... --forcing ... --start ... --end ... --out ...` (arguments
+after `--` go to `ueb_ngen_prep.py`) and `ngen-bmi plugin run ~/runs/gage`.
+
+- **Prepare** runs `ngen_data_prep/ueb_ngen_prep.py` in the run folder, in its own Python
+  environment made once in the plugin folder from `ngen_data_prep/requirements.txt`. The plugin
+  always passes `--global` (`ngen_bmi` reads one global realization entry) and writes the
+  Tmin/Tmax forcing copy into the run folder, so your forcing file's folder may be read-only.
+  `ueb_ngen_prep.py` writes the run file `ngen-run.json`, which names the realization, the
+  GeoPackage and the catchments (`--ids`, or all) with their nexuses.
+- **Parameters** are the 33 entries of `param.dat`, listed in `ngen_plugin/parameters.json`.
+  They are set in the file, not through BMI: `ngen_bmi` writes edited copies of each catchment's
+  `param.dat` and points copies of `control.dat` at them. UEB reads `param.dat` by position, so
+  the catalog keeps the file's order and a missing key is an error.
+- **Python wrapper.** `install` also pip-installs the `pymt_ueb` wrapper (pkdash/BMI), built
+  against the installed library; `ngen_bmi` then shows UEB's live values. Without it
+  (`plugins.install(..., wrapper=False)`, or `--no-wrapper`), everything above still works, with
+  the values read from `param.dat`.
+
 ## Configuration
 
 UEB itself is configured via a control file (traditionally named `control.dat`) that names the
