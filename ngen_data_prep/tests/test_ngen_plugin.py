@@ -53,6 +53,13 @@ def test_plugin_file_valid():
     assert plugin.parameters.config_file.line == 2
 
 
+def test_plugin_chain_provides_precipitation():
+    """`plugin prepare --base R --feed cfe` maps the feed's precipitation input to SWIT."""
+    plugin = json.loads((ROOT / 'ngen-plugin.json').read_text())
+    assert plugin['chain']['provides'] == {
+        'atmosphere_water__liquid_equivalent_precipitation_rate': 'SWIT'}
+
+
 def test_plugin_prepare_command():
     plugin = json.loads((ROOT / 'ngen-plugin.json').read_text())
     cmd = plugin['prepare']['command']

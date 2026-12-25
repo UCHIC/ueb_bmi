@@ -37,5 +37,8 @@
       "UEB_RPATH": "${prefix}/lib",
       "PKG_CONFIG_PATH": "${prefix}/lib/pkgconfig"
     }
+  },
+  "chain": {
+    "provides": { "atmosphere_water__liquid_equivalent_precipitation_rate": "SWIT" }
   }
 }

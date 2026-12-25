@@ -8,6 +8,9 @@ We follow the [Semantic Versioning 2.0.0](http://semver.org/) format.
 - `ngen-plugin.json` and `ngen_plugin/parameters.json`: UEB as an ngen model plugin for
   `ngen_bmi` (build, prepare, set the 33 `param.dat` parameters, run). See "Installing as an ngen
   plugin" in the README.
+- `ngen-plugin.json` `chain` section: UEB's `SWIT` supplies a downstream model's
+  `atmosphere_water__liquid_equivalent_precipitation_rate`, so
+  `ngen-bmi plugin prepare ueb --base <realization> --feed cfe` runs UEB -> CFE (-> t-route).
 - `generate_realization.py --run-file` (passed by `ueb_ngen_prep.py`, default `ngen-run.json`):
   writes the ngen run file read by `ngen_bmi`, with the realization, the GeoPackage, and the
   catchments (`"all"` when they are every catchment of the GeoPackage, otherwise the list) with

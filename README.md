@@ -105,8 +105,10 @@ Notes:
 
 ### Installing as an ngen plugin
 
-`ngen-plugin.json` at the root of this repo lets `ngen_bmi` (ngen's Python tools, in ngen's
-`tools/ngen-bmi`) build UEB, prepare its inputs, set its parameters and run it, without
+`ngen-plugin.json` at the root of this repo lets `ngen_bmi` (Python tools for ngen, in
+[`tools/ngen-bmi`](https://github.com/pkdash/ngen/tree/ngen-bmi-model-plugins/tools/ngen-bmi) of the
+[pkdash/ngen](https://github.com/pkdash/ngen/tree/ngen-bmi-model-plugins) fork, branch
+`ngen-bmi-model-plugins`; NOAA-OWP/ngen and CIROH-UA/ngen do not have them yet) build UEB, prepare its inputs, set its parameters and run it, without
 model-specific code in ngen. It registers the plugin in your home folder
 (`~/.local/share/ngen/plugins/ueb/`), so it works with an ngen an administrator installed. From
 Python, for example in a notebook:
@@ -141,6 +143,13 @@ after `--` go to `ueb_ngen_prep.py`) and `ngen-bmi plugin run ~/runs/gage`.
   against the installed library; `ngen_bmi` then shows UEB's live values. Without it
   (`plugins.install(..., wrapper=False)`, or `--no-wrapper`), everything above still works, with
   the values read from `param.dat`.
+- **Chaining.** The `chain` section says UEB's `SWIT` (rain plus snowmelt) can be a downstream
+  model's `atmosphere_water__liquid_equivalent_precipitation_rate`. With
+  `ngen-bmi plugin prepare ueb ... --base <realization.json> --feed cfe`, UEB goes just before CFE
+  in that realization's `bmi_multi` and CFE takes its precipitation from `SWIT`; t-route then
+  routes CFE's runoff if the realization has routing. Options such as `--drop noah` and
+  `--fill-zero` are described in "Chaining into a base realization" in the
+  [`ngen_bmi` README](https://github.com/pkdash/ngen/blob/ngen-bmi-model-plugins/tools/ngen-bmi/README.md).
 
 ## Configuration
 
@@ -213,6 +222,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 ----
 
 ## Open source licensing info
+
 1. [TERMS](TERMS.md)
 2. [LICENSE](LICENSE)
 
@@ -225,3 +235,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 2. [csdms/bmi-cxx](https://github.com/csdms/bmi-cxx) — the C++ BMI interface this project implements
 3. [NOAA-OWP/ngen](https://github.com/NOAA-OWP/ngen) — the NextGen modeling framework this module
    plugs into
+4. [pkdash/ngen](https://github.com/pkdash/ngen/tree/ngen-bmi-model-plugins), branch
+   `ngen-bmi-model-plugins` — the ngen fork with `ngen_bmi` and model plugins (`tools/ngen-bmi`),
+   used to install, prepare, chain and run UEB as a plugin
