@@ -310,6 +310,17 @@ def crs_attrs(crs):
     return {'grid_mapping_name': pc.to_cf().get('grid_mapping_name', 'unknown'), 'spatial_ref': wkt, 'crs_wkt': wkt}
 
 
+def to_lonlat(trans, x, y, wb, inside=None):
+    """Longitude and latitude of x, y. PROJ returns inf, not an error, when it cannot transform a point,
+    and UEB would then return NaN for every step. ``inside`` limits the check to the active cells."""
+    lon,lat=trans.transform(x,y)
+    ok=np.isfinite(lon) & np.isfinite(lat)
+    if not np.all(ok if inside is None else ok[inside]):
+        raise ValueError(f'{wb}: PROJ could not compute latitude/longitude (it returned non-finite values). '
+                         'If PROJ_NETWORK=ON and this machine cannot download from cdn.proj.org, set PROJ_NETWORK=OFF and rerun')
+    return lon,lat
+
+
 def write_grid(path, name, data, xs, ys, crs, unit, integer=False, note=None):
     """Write a 2D (y, x) grid to a CF-style NetCDF file with x/y coordinates and CRS metadata, as UEB expects."""
     dtype = np.int32 if integer else np.float32
@@ -619,6 +630,9 @@ def main():
         n_active=int(mask.sum())
         if n_active>args.max_cells:
             raise ValueError(f'{wb}: {n_active} active cells exceeds --max-cells {args.max_cells}; use a coarser --resolution or raise --max-cells')
+        XX,YY=np.meshgrid(xs,ys)
+        lons,lats=to_lonlat(trans,XX,YY,wb,inside=mask)
+        centroid=geom.centroid; lon,lat=to_lonlat(trans,centroid.x,centroid.y,wb)
         dest=output/wb
         out_files=[dest/f for f in TEMPLATE_FILES]+[dest/f'{key}.nc' for key in ('watershed','latitude','longitude',*sources)]
         if not args.overwrite and any(path.exists() for path in out_files):
@@ -627,8 +641,6 @@ def main():
         rel_to_root(dest,root)  # fail before writing anything outside the run root
         dest.mkdir(parents=True,exist_ok=True);out_dir.mkdir(parents=True,exist_ok=True)
         write_grid(dest/'watershed.nc','watershed',np.where(mask,1,NODATA_I),xs,ys,crs,'1',integer=True)
-        XX,YY=np.meshgrid(xs,ys)
-        lons,lats=trans.transform(XX,YY)
         for key,arr in (('latitude',lats),('longitude',lons)):
             write_grid(dest/f'{key}.nc',key,np.where(mask,arr,NODATA_F),xs,ys,crs,UNIT_DEFAULTS[key])
         for name,source in sources.items():
@@ -664,7 +676,6 @@ def main():
                     raise ValueError(f'{wb}: {name} has {int(bad.sum())} value(s) outside {lo:g}..{hi:g} (range seen {float(arr[mask].min()):g}..{float(arr[mask].max()):g}); check units/scale factor')
             write_grid(dest/f'{name}.nc',name,arr,xs,ys,crs,UNIT_DEFAULTS.get(name,unit),
                        note='PLACEHOLDER constant, not real data' if name in constants else None)
-        centroid=geom.centroid; lon,lat=trans.transform(centroid.x,centroid.y)
         # Do not adjust working model parameters or forcing-control settings.
         (dest/'param.dat').write_text(param_text)
         (dest/'inputcontrol.dat').write_text(templates['inputcontrol.dat'])

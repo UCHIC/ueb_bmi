@@ -600,3 +600,23 @@ def test_synthetic_fills_only_missing_grids(case, capsys):
 def test_synthetic_alone_runs_without_any_raster(case):
     run(case, '--synthetic', lai=False)
     assert (case['out'] / 'cat-11' / 'aspect.nc').exists()
+
+
+# ---- coordinates ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('scalar_only', [False, True])
+def test_non_finite_coordinates_are_an_error(case, monkeypatch, scalar_only):
+    """PROJ gives inf without an error, e.g. with PROJ_NETWORK=ON and no access to its server."""
+    class NoGrids:
+        @staticmethod
+        def from_crs(*args, **kwargs):
+            return NoGrids()
+
+        def transform(self, x, y):
+            value = np.inf if np.ndim(x) == 0 or not scalar_only else 40.0
+            return np.full(np.shape(x), value)[()], np.full(np.shape(y), value)[()]
+
+    monkeypatch.setattr(builder, 'Transformer', NoGrids)
+    with pytest.raises(ValueError, match='cat-10.*PROJ_NETWORK=OFF'):
+        run(case)
+    assert not (case['out'] / 'cat-10').exists()  # nothing half-written
